@@ -5,7 +5,7 @@ import { GENRE_EMOJI, type Post, type Spot } from '@/lib/types'
 import PostPhoto from './PostPhoto'
 import Avatar from './Avatar'
 
-// wantedBy には同じグループの人も含まれる。自分と直接の友達がともに保存した店だけを扱う。
+// 自分と直接の友達がともに保存した店だけを扱う。
 export function useMatches() {
   const { me, friendIds } = useGroup()
   return (spot: Spot) => spot.wantedBy.includes(me)

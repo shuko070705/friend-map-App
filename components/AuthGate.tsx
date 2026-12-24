@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
+import { downloadPhoto } from '@/lib/image'
 import { GroupProvider, useAccountQuery } from '@/lib/profiles'
 import type { Friend } from '@/lib/types'
 import PasswordForm, { NewPasswordFields, passwordError } from './PasswordForm'
@@ -59,7 +60,7 @@ function Account({ me, children }: { me: string; children: React.ReactNode }) {
     for (const profile of data ?? []) {
       const path = profile.avatar_path
       if (!path) continue
-      supabase.storage.from('profile-photos').download(path).then(({ data: blob, error }) => {
+      downloadPhoto(supabase, 'profile-photos', path).then(({ data: blob, error }) => {
         if (disposed || error || !blob) return
         const url = URL.createObjectURL(blob)
         urls.push(url)
@@ -90,6 +91,7 @@ const actions = {
   reset: 'パスワード設定メールを送る',
   link: 'ログインリンクを送る',
 }
+const connectionError = '通信できませんでした。接続を確認してください。'
 type Mode = keyof typeof actions
 
 function Login() {
@@ -123,15 +125,19 @@ function Login() {
     try {
       if (mode === 'login') {
         const result = await supabase.auth.signInWithPassword({ email: address, password })
-        if (result.error) setError(result.error.code === 'email_not_confirmed'
-          ? '登録時の確認メールを開いてください。'
-          : 'ログインできませんでした。メールアドレスとパスワードを確認してください。')
+        if (result.error) {
+          if (result.error.status === 0) setError(connectionError)
+          else if (result.error.code === 'email_not_confirmed') setError('登録時の確認メールを開いてください。')
+          else setError('ログインできませんでした。メールアドレスとパスワードを確認してください。')
+        }
       } else if (mode === 'signup') {
         const result = await supabase.auth.signUp({ email: address, password, options: { emailRedirectTo: origin } })
-        if (result.error) setError(result.error.code === 'weak_password'
-          ? passwordError(result.error.code)
-          : '登録できませんでした。登録済みの方はログインしてください。')
-        else if (!result.data.session) setSent(true)
+        if (result.error) {
+          if (result.error.status === 0) setError(connectionError)
+          else if (result.error.code === 'weak_password') setError(passwordError(result.error.code))
+          else if (result.error.code === 'email_address_invalid') setError('このメールアドレスでは登録できません。受信可能な別のアドレスをお使いください。')
+          else setError('登録できませんでした。登録済みの方はログインしてください。')
+        } else if (!result.data.session) setSent(true)
       } else {
         const result = mode === 'reset'
           ? await supabase.auth.resetPasswordForEmail(address, { redirectTo: origin })
@@ -140,7 +146,7 @@ function Login() {
         else setSent(true)
       }
     } catch {
-      setError('通信できませんでした。接続を確認してください。')
+      setError(connectionError)
     } finally {
       setBusy(false)
     }

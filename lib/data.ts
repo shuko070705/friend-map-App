@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import { resizeImage } from './image'
+import { photoUploadOptions, resizeImage } from './image'
 import type { Genre, Post, Scene, Spot } from './types'
 
 type SpotRow = Pick<Spot, 'id' | 'name' | 'lat' | 'lng' | 'genre' | 'scenes'> & {
@@ -62,11 +62,12 @@ export async function readPostSettings(postId?: string) {
   const [groups, saved] = await Promise.all([
     supabase.from('groups').select('id,name,group_members(user_id)').order('name').returns<ShareGroup[]>(),
     postId ? supabase.from('post_audiences').select('share_friends,group_ids')
-      .eq('post_id', postId).single<Audience>() : null,
+      .eq('post_id', postId).maybeSingle<Audience>() : null,
   ])
   if (groups.error) throw groups.error
   if (saved?.error) throw saved.error
-  const audience = saved?.data ?? { share_friends: true, group_ids: [] }
+  // 移行前に共有設定がなかった投稿を、編集だけで友達に公開しない。
+  const audience = saved?.data ?? { share_friends: !postId, group_ids: [] }
   return { data: { groups: groups.data, audience }, error: null }
 }
 
@@ -91,9 +92,12 @@ function photoFileId() {
 }
 
 export async function updateAvatar(me: string, previous: string | null, photo: Blob | null) {
+  if (photo && (photo.type !== 'image/jpeg' || !photo.size || photo.size > 512 * 1024)) {
+    throw new Error('プロフィール写真は512KB以下のJPEGを選んでください。')
+  }
   const path = photo ? `${me}/${photoFileId()}.jpg` : null
   if (path && photo) {
-    const { error } = await supabase.storage.from('profile-photos').upload(path, photo, { contentType: 'image/jpeg' })
+    const { error } = await supabase.storage.from('profile-photos').upload(path, photo, photoUploadOptions)
     if (error) throw new Error('写真をアップロードできませんでした。')
   }
   try {
@@ -113,7 +117,10 @@ export async function savePost(input: PostInput) {
   if (file) {
     path = `${me}/${photoFileId()}.jpg`
     const blob = await resizeImage(file)
-    const { error } = await supabase.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg' })
+    if (blob === file || blob.type !== 'image/jpeg' || blob.size === 0 || blob.size > 5 * 1024 * 1024) {
+      throw new Error('写真を変換できませんでした。別のJPEGかPNGの写真を選んでください。')
+    }
+    const { error } = await supabase.storage.from('photos').upload(path, blob, photoUploadOptions)
     if (error) throw new Error('写真をアップロードできませんでした。')
   }
 
@@ -126,9 +133,14 @@ export async function savePost(input: PostInput) {
     if (error?.message === 'invalid audience' || error?.message === 'invalid companions') {
       throw new Error('グループや友達の情報が変わりました。投稿画面を開き直して共有先を確認してください。')
     }
-    if (error || typeof data !== 'string') throw new Error('投稿を保存できませんでした。ページを再読み込みしてご確認ください。')
+    if (error?.message === 'invalid photo') throw new Error('写真を確認できません。写真を外すか、選び直してください。')
+    if (error?.message === 'invalid content' || error?.message === 'invalid spot') {
+      throw new Error('店名・予算・ひとこと・タグを確認してください。')
+    }
+    const spotId: unknown = data?.spot_id
+    if (error || typeof spotId !== 'string') throw new Error('投稿を保存できませんでした。ページを再読み込みしてご確認ください。')
     const cleaned = post?.photoPath && post.photoPath !== path ? await removePhoto(post.photoPath) : true
-    return { spotId: data, cleaned }
+    return { spotId, cleaned }
   } catch (error) {
     // 保存できなかった場合も、使用中の写真は Storage の削除ポリシーで保護される
     if (file && path) await removePhoto(path)

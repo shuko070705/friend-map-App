@@ -1,3 +1,22 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+
+export const photoUploadOptions = { contentType: 'image/jpeg', cacheControl: '0', upsert: false }
+
+// 閲覧のたびに、現在のセッションと投稿・プロフィールの公開範囲をサーバーで確認する。
+export async function downloadPhoto(db: SupabaseClient, bucket: 'photos' | 'profile-photos', path: string) {
+  const { data: { session } } = await db.auth.getSession()
+  if (!session) return { data: null, error: true }
+  const response = await fetch('/api/photo', {
+    method: 'POST', cache: 'no-store', redirect: 'error', credentials: 'omit',
+    headers: {
+      Authorization: 'Bearer ' + session.access_token,
+      'X-Photo-Bucket': bucket, 'X-Photo-Path': path,
+    },
+  })
+  if (!response.ok || response.headers.get('content-type') !== 'image/jpeg') return { data: null, error: true }
+  return { data: await response.blob(), error: false }
+}
+
 /** 写真を長辺1280pxのJPEGに縮小（保存容量と通信量を節約） */
 export async function resizeImage(file: File, max = 1280): Promise<Blob> {
   try {

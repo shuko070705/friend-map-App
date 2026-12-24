@@ -1,6 +1,6 @@
 'use client'
 import dynamic from 'next/dynamic'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { sortByDistance } from '@/lib/geo'
 import { deletePost, fetchSpots, setWant } from '@/lib/data'
 import { useGroup } from '@/lib/profiles'
@@ -43,12 +43,14 @@ function Home() {
   const [spots, setSpots] = useState<Spot[]>([])
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
+  const spotRequest = useRef(0)
 
   useEffect(() => {
+    const request = ++spotRequest.current
     fetchSpots()
-      .then(setSpots)
-      .catch((e) => setError(e.message))
-      .finally(() => setLoaded(true))
+      .then(next => { if (request === spotRequest.current) setSpots(next) })
+      .catch(() => { if (request === spotRequest.current) setError('投稿を読み込めませんでした。') })
+      .finally(() => { if (request === spotRequest.current) setLoaded(true) })
   }, [])
 
   const visible = useMemo(() => spots.filter((s) =>
@@ -114,26 +116,41 @@ function Home() {
 
   // 友達や所属グループが変わったら、以前の共有範囲のデータを残さない
   const refresh = async () => {
+    const request = ++spotRequest.current
     setActiveId(null)
     setSpots([])
     setLoaded(false)
     try {
       const [, next] = await Promise.all([reload(), fetchSpots()])
+      if (request !== spotRequest.current) return
       setSpots(next)
+      setTarget(current => current && 'spot' in current && !next.some(s => s.id === current.spot.id) ? null : current)
       setError('')
     } catch (e) {
+      if (request !== spotRequest.current) return
       setError('最新の情報を読み込めませんでした。ページを再読み込みしてください。')
       throw e
     } finally {
-      setLoaded(true)
+      if (request === spotRequest.current) setLoaded(true)
     }
   }
 
+  // 別の端末での解除・除名を反映する。再取得が失敗しても古い一覧を復元しない。
+  const recheck = useEffectEvent(() => {
+    if (!document.hidden) void refresh().catch(() => { /* refresh でエラーを表示 */ })
+  })
+  useEffect(() => {
+    document.addEventListener('visibilitychange', recheck)
+    return () => document.removeEventListener('visibilitychange', recheck)
+  }, [])
+
   // 編集・削除後も開拓者や写真を再計算し、最後の投稿が消えたらシートを閉じる
   const afterPost = async (spotId: string, cleaned: boolean) => {
+    const request = ++spotRequest.current
     places.clear()
     try {
       const next = await fetchSpots()
+      if (request !== spotRequest.current) return
       setSpots(next)
       setError(cleaned ? '' : '投稿は更新しましたが、古い写真のファイルを削除できませんでした。')
       setFilter('all')
@@ -148,10 +165,12 @@ function Home() {
         setActiveId(null)
       }
     } catch {
+      if (request !== spotRequest.current) return
       setSpots([])
       setActiveId(null)
       setError('変更は保存しました。最新の情報を表示するには再読み込みしてください。')
     } finally {
+      if (request === spotRequest.current) setLoaded(true)
       setTarget(null)
       setTab('map')
     }

@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { downloadPhoto } from '@/lib/image'
 
 /** 公開URLを作らず、認証付きで取得した画像を表示中だけ保持する。 */
 export default function PostPhoto({ path, alt }: { path: string; alt: string }) {
@@ -11,7 +12,7 @@ export default function PostPhoto({ path, alt }: { path: string; alt: string }) 
     let disposed = false
     let url: string | undefined
     const load = async () => {
-      const { data, error } = await supabase.storage.from('photos').download(path)
+      const { data, error } = await downloadPhoto(supabase, 'photos', path)
       if (disposed) return
       if (error || !data) return setFailed(true)
       url = URL.createObjectURL(data)

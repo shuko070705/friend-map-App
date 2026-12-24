@@ -2,7 +2,7 @@ export type Scene = 'lunch' | 'drink' | 'cafe'
 export type Genre = 'ramen' | 'izakaya' | 'cafe' | 'don' | 'sweets'
 
 export type Friend = {
-  id: string; name: string; face: string; color: string; friend_code?: string
+  id: string; name: string; face: string; color: string
   avatar_path?: string | null
   avatarUrl?: string
 }

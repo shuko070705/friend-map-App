@@ -447,3 +447,18 @@ img.avatar { object-fit: cover; }
 .audience label small { color: var(--sub); }
 .composer .post__submit { flex-direction: column; }
 .composer .post__submit small { font-weight: 700; overflow-wrap: anywhere; max-height: 4em; overflow-y: auto; }
+
+/* 友達・参加申請と管理者の操作 */
+.network { min-width: 0; overflow-wrap: anywhere; }
+.network button, .network summary { min-height: 44px; }
+.network summary { cursor: pointer; padding: 10px 0; font-weight: 700; }
+.network .code { margin: 0; letter-spacing: .03em; font-size: clamp(18px, 6vw, 24px); }
+.network__line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; }
+.network__request, .network__admin { display: grid; gap: 6px; grid-column: 1 / -1; min-width: 0; }
+.network__request { padding: 12px; border-radius: 12px; background: var(--mist); }
+.network__request .gate__btn { flex: 1; }
+.network__request .link { padding: 0 12px; }
+.network__member { padding-top: 10px; border-top: 1px solid var(--line); }
+.network .link { font-size: 14px; }
+.network .link:disabled { opacity: .55; }
+.me .gate__form input { min-width: 0; width: 100%; }

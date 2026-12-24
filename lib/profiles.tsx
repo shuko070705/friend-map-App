@@ -2,7 +2,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import type { Friend } from './types'
 
-export type Group = { id: string; name: string; invite_code: string }
 type Ctx = {
   me: string
   friends: Record<string, Friend> // 自分と同じグループの人も含む、表示用のプロフィール

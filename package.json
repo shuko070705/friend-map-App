@@ -6,7 +6,10 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test:phase2": "node tests/phase2.mjs",
+    "test:photos": "node --test tests/photo-route.mjs",
+    "test:staging": "node tests/staging/run.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",
@@ -17,6 +20,7 @@
     "react-leaflet": "^5.0.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
     "@next/eslint-plugin-next": "^16.5.3",
     "@types/leaflet": "^1.9.12",
     "@types/node": "^20",
@@ -24,6 +28,8 @@
     "@types/react-dom": "^19.3.0",
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
+    "playwright-core": "1.66.1",
+    "sharp": "0.35.6",
     "typescript": "^5",
     "typescript-eslint": "^8.77.0"
   }
