@@ -24,7 +24,7 @@ type Props = Actions & {
 
 export default function BottomSheet({ spots, activeId, onPost, onActiveChange, onClose, ...actions }: Props) {
   const rail = useRef<HTMLDivElement>(null)
-  const timer = useRef<ReturnType<typeof setTimeout>>()
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const firstId = spots[0]?.id
 
   // ピンをタップして開き直したら先頭カードへ戻す
