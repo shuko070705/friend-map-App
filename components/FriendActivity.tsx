@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useFriend, useGroup } from '@/lib/profiles'
 import { GENRE_EMOJI, type Post, type Spot } from '@/lib/types'
 import PostPhoto from './PostPhoto'
+import Avatar from './Avatar'
 
 // wantedBy には同じグループの人も含まれる。自分と直接の友達がともに保存した店だけを扱う。
 export function useMatches() {
@@ -23,7 +24,7 @@ export function MatchNames({ ids, onProfile }: { ids: string[]; onProfile: OpenP
       <span>♥ 「行きたい」が一致</span>
       {ids.map((id) => (
         <button key={id} type="button" aria-haspopup="dialog" onClick={() => onProfile(id)}>
-          <span aria-hidden>{friendOf(id).face}</span> {friendOf(id).name}
+          <Avatar friend={friendOf(id)} /> {friendOf(id).name}
         </button>
       ))}
     </div>
@@ -97,7 +98,7 @@ export default function FriendActivity({ friendId, spots, loaded, error, onRefre
           {id && (profile ? (
             <section className="activity__body">
               <div className="me__profile">
-                <span className="avatar" style={{ background: profile.color }} aria-hidden>{profile.face}</span>
+                <Avatar friend={profile} />
                 <strong>{profile.name}</strong>
               </div>
               <dl className="me__stats">
@@ -150,7 +151,7 @@ function PostList({ entries, onSelect, onProfile }: PostListProps) {
               <div className="feed__byline">
                 {onProfile && (
                   <button type="button" className="friend-link" onClick={() => onProfile(post.friendId)}>
-                    <span className="avatar" style={{ background: author.color }} aria-hidden>{author.face}</span>
+                    <Avatar friend={author} />
                     {author.name}<span className="me__arrow" aria-hidden />
                   </button>
                 )}

@@ -7,10 +7,12 @@ import { useGroup } from '@/lib/profiles'
 import type { FilterKey, Post, Spot } from '@/lib/types'
 import AuthGate from '@/components/AuthGate'
 import { matchesFilter } from '@/components/FilterBar'
-import SpotBrowser, { matchesSearch } from '@/components/SpotBrowser'
+import SpotBrowser from '@/components/SpotBrowser'
 import BottomSheet from '@/components/BottomSheet'
 import BottomNav, { type Tab } from '@/components/BottomNav'
-import PostForm from '@/components/PostForm'
+import PostForm, { type PostTarget } from '@/components/PostForm'
+import { usePlaceSearch } from '@/lib/usePlaceSearch'
+import { distanceLabel, matchesSearch, type Place } from '@/lib/places'
 import MyPage from '@/components/MyPage'
 import FriendActivity from '@/components/FriendActivity'
 
@@ -28,7 +30,8 @@ export default function Page() {
 function Home() {
   const { me, reload } = useGroup()
   const [tab, setTab] = useState<Tab>('map')
-  const [editing, setEditing] = useState<{ spot: Spot; post: Post } | null>(null)
+  const [target, setTarget] = useState<PostTarget | null>(null)
+  const places = usePlaceSearch()
   const [deleting, setDeleting] = useState(false)
   const [filter, setFilter] = useState<FilterKey>('all')
   const [query, setQuery] = useState('')
@@ -53,7 +56,36 @@ function Home() {
   const sheetSpots = sheetIds.map((id) => visible.find((s) => s.id === id)).filter(Boolean) as Spot[]
   const active = visible.find((s) => s.id === activeId) ?? null
 
+  const findPlaces = () => {
+    if (tab === 'me') setQuery('')
+    setTab('map')
+    setList(false)
+    setActiveId(null)
+    setFilter('all')
+    places.search(tab === 'me' ? '' : query)
+  }
+
+  const openPlace = (place: Place) => {
+    setList(false)
+    setActiveId(null)
+    places.select(place)
+  }
+
+  const startPost = () => {
+    if (deleting) return
+    if (tab === 'map' && active) setTarget({ spot: active })
+    else if (places.selected) setTarget({ place: places.selected })
+    else findPlaces()
+  }
+
+  const closeSelection = () => {
+    setActiveId(null)
+    places.select(null)
+  }
+
   const openFromPin = (spot: Spot) => {
+    if (places.results?.pending) places.clear()
+    else places.select(null)
     setActivity(null)
     // マイページから絞り込み対象外のスポットを開くときは、カードも全件から並べる
     const matches = visible.some((s) => s.id === spot.id)
@@ -99,6 +131,7 @@ function Home() {
 
   // 編集・削除後も開拓者や写真を再計算し、最後の投稿が消えたらシートを閉じる
   const afterPost = async (spotId: string, cleaned: boolean) => {
+    places.clear()
     try {
       const next = await fetchSpots()
       setSpots(next)
@@ -119,7 +152,7 @@ function Home() {
       setActiveId(null)
       setError('変更は保存しました。最新の情報を表示するには再読み込みしてください。')
     } finally {
-      setEditing(null)
+      setTarget(null)
       setTab('map')
     }
   }
@@ -139,32 +172,50 @@ function Home() {
 
   const emptyMessage = !loaded ? '読み込み中…'
     : visible.length || error ? ''
-    : query.trim() ? '検索に一致するスポットがありません'
+    : query.trim() ? (list ? 'この条件で投稿済みのスポットはありません' : '')
     : filter === 'wanted' ? '「行きたい！」を押したスポットがここに出ます'
     : filter !== 'all' ? '条件に合うスポットがありません'
-    : '下の＋から投稿するか、マイページの「友達・設定」で友達を追加しよう'
+    : 'お店を探してピンを選ぶと、最初の投稿ができます'
 
   return (
     <main className="app">
       {tab === 'map' ? (
         <>
           <div className={list ? 'map-layer--hidden' : undefined}>
-            <MapView spots={visible} activeId={activeId} onSelect={openFromPin} onBackgroundTap={() => setActiveId(null)} />
+            <MapView spots={visible} activeId={activeId} onSelect={openFromPin} onBackgroundTap={closeSelection}
+              center={places.center} results={places.results} selected={places.selected} onPlace={openPlace}
+              onLocate={places.clear} />
           </div>
           <SpotBrowser
             query={query}
-            onSearch={(value) => { setQuery(value); setActiveId(null); if (value.trim()) setList(true) }}
+            getCenter={() => places.center.current}
+            onSuggestion={(item, origin) => {
+              setQuery(item.name)
+              if ('id' in item) {
+                places.clear()
+                openFromPin(item)
+              } else {
+                setList(false)
+                setActiveId(null)
+                places.openSuggestion(item, origin)
+              }
+            }}
+            onSearch={(value) => { setQuery(value); setActiveId(null); places.clear() }}
+            onFind={findPlaces}
+            results={places.results}
+            onPlace={openPlace}
+            choosing={!active && !places.selected}
             list={list}
-            onList={(show) => { setList(show); setActiveId(null) }}
+            onList={(show) => { setList(show); closeSelection() }}
             filter={filter}
-            onFilter={(f) => { setFilter(f); setActiveId(null) }}
-            onClear={() => { setQuery(''); setFilter('all') }}
+            onFilter={(f) => { setFilter(f); setActiveId(null); places.clear() }}
+            onClear={() => { setQuery(''); setFilter('all'); setActiveId(null); places.clear() }}
             spots={visible}
             onSelect={openFromPin}
             emptyMessage={emptyMessage}
           />
           {error && <p className="toast toast--error" role="alert">{error}</p>}
-          {!list && !active && (
+          {!list && !active && !places.selected && !places.results?.places.length && (
             <button type="button" className="feed-open" onClick={() => openActivity()} aria-haspopup="dialog">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <rect x="3" y="4" width="18" height="16" rx="3" />
@@ -172,6 +223,17 @@ function Home() {
               </svg>
               友達の新着
             </button>
+          )}
+          {places.selected && places.results && (
+            <section className="sheet place-preview" aria-label="選んだお店">
+              <div>
+                <h2>{places.selected.name}</h2>
+                <p>検索地点から{distanceLabel(places.results.origin, places.selected)}</p>
+                {places.selected.address && <p>{places.selected.address}</p>}
+              </div>
+              <button type="button" className="sheet__close" onClick={closeSelection} aria-label="閉じる">✕</button>
+              <button type="button" className="sheet__post" aria-haspopup="dialog" onClick={startPost}>＋ ここに投稿</button>
+            </section>
           )}
           {active && (
             <BottomSheet
@@ -181,25 +243,23 @@ function Home() {
               onClose={() => setActiveId(null)}
               onToggleWant={toggleWant}
               onProfile={openActivity}
-              onEdit={(spot, post) => { setEditing({ spot, post }); setTab('post') }}
+              onPost={startPost}
+              onEdit={(spot, post) => setTarget({ spot, post })}
               onDelete={removePost}
               deleting={deleting}
             />
           )}
         </>
-      ) : tab === 'post' ? (
-        <PostForm key={editing?.post.id ?? 'new'} spots={spots} editing={editing}
-          onCancel={() => { setEditing(null); if (editing) openFromPin(editing.spot) }}
-          onPosted={afterPost} />
       ) : (
         <MyPage spots={spots} loaded={loaded} error={error} onSelect={openFromPin} onChanged={refresh} onActivity={openActivity} />
       )}
+      {target && <PostForm spots={spots} target={target} onCancel={() => setTarget(null)} onPosted={afterPost} />}
       {activity && (
         <FriendActivity friendId={activity.friendId} spots={spots} loaded={loaded} error={error}
           onSelect={openFromPin} onRefresh={refresh} onClose={() => setActivity(null)} />
       )}
-      <BottomNav tab={tab} onChange={(next) => {
-        setEditing(null)
+      <BottomNav tab={tab} selected={!!active || !!places.selected} onPost={startPost} onChange={(next) => {
+        if (next === 'me') { setActiveId(null); places.clear() }
         if (next === 'map') setList(false)
         setTab(next)
       }} />

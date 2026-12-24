@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { useFriend, useGroup } from '@/lib/profiles'
 import { GENRE_EMOJI, type Post, type Spot } from '@/lib/types'
 import FriendsPanel from './FriendsPanel'
+import Avatar from './Avatar'
 import { MatchNames, useMatches } from './FriendActivity'
 
 const SECTIONS = ['履歴', '行きたい', '友達・設定'] as const
@@ -17,7 +18,9 @@ export default function MyPage({ spots, loaded, error, onSelect, onChanged, onAc
   return (
     <section className="me">
       <header className="me__profile">
-        <span className="avatar" style={{ background: profile?.color }} aria-hidden>{profile?.face ?? '🙂'}</span>
+        <button type="button" aria-label="プロフィール写真を変更" onClick={() => setSection('友達・設定')}>
+          <Avatar friend={profile} />
+        </button>
         <div>
           <h1>マイページ</h1>
           {profileError ? (

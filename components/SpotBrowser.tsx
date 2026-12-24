@@ -1,56 +1,56 @@
 'use client'
 import { useFriend } from '@/lib/profiles'
-import { GENRE_EMOJI, type FilterKey, type Genre, type Spot } from '@/lib/types'
+import { distanceLabel, formatMeters, type Place } from '@/lib/places'
+import type { PlaceResults } from '@/lib/usePlaceSearch'
+import { GENRE_EMOJI, type FilterKey, type Spot } from '@/lib/types'
 import FilterBar from './FilterBar'
+import GooglePlaceSearch from './GooglePlaceSearch'
+import SpotSearch, { type SpotSearchProps } from './SpotSearch'
 
-const genreNames: Record<Genre, string> = {
-  ramen: 'ラーメン', izakaya: '居酒屋 飲み', cafe: 'カフェ', don: 'ごはん 丼', sweets: 'スイーツ',
-}
-
-const normalize = (value: string) => value.normalize('NFKC').toLowerCase()
-
-export function matchesSearch(spot: Spot, query: string) {
-  if (!query.trim()) return true
-  const text = normalize([spot.name, genreNames[spot.genre], spot.genre, ...spot.tags].join(' '))
-  return normalize(query).trim().split(/\s+/).every((word) => text.includes(word))
-}
-
-type Props = {
-  query: string
-  onSearch: (query: string) => void
+type Props = SpotSearchProps & {
+  results: PlaceResults | null
+  onPlace: (place: Place) => void
+  choosing: boolean
   list: boolean
   onList: (list: boolean) => void
   filter: FilterKey
   onFilter: (filter: FilterKey) => void
-  spots: Spot[]
   onSelect: (spot: Spot) => void
   emptyMessage: string
   onClear: () => void
 }
 
 export default function SpotBrowser({
-  query, onSearch, list, onList, filter, onFilter, spots, onSelect, emptyMessage, onClear,
+  query, onSearch, onFind, getCenter, onSuggestion, results, onPlace, choosing, list, onList,
+  filter, onFilter, spots, onSelect, emptyMessage, onClear,
 }: Props) {
   const friendOf = useFriend()
   const latest = (spot: Spot) => spot.posts[spot.posts.length - 1].postedAt
   const canClear = !!query || filter !== 'all'
+  const searchLabel = query.trim() ? 'この周辺で店名検索' : 'この周辺のお店を探す'
+  const candidates = results?.places.map((place, i) => (
+    <li key={i}>
+      <button type="button" className="me__row" onClick={() => onPlace(place)}>
+        <span className="place-pin">{i + 1}</span>
+        <span className="me__detail">
+          <strong>{place.name}</strong>
+          <small>{distanceLabel(results.origin, place)} {list && place.address}</small>
+        </span>
+        {list && <span className="me__arrow" aria-hidden />}
+      </button>
+    </li>
+  ))
+  const range = results ? `半径${formatMeters(results.radius)}` : ''
+  const status = results && (results.error || (results.pending
+    ? results.expanded ? `${range}に広げて検索中…` : '探しています…'
+    : !results.places.length ? `${range}以内に候補がありません。地図を動かすか、店名を変えてください。`
+    : `${results.expanded ? range + 'に拡大' : '番号のピンを選択'} ・ 候補${results.places.length}件`))
 
   return (
     <section className={list ? 'browse browse--list' : 'browse'} aria-label="スポットを探す">
       <div className="browse__bar">
-        <form role="search" className="browse__search" onSubmit={(e) => {
-          e.preventDefault()
-          e.currentTarget.querySelector('input')?.blur()
-          onList(true)
-        }}>
-          <label htmlFor="spot-search" className="sr-only">店名・ジャンル・タグで検索</label>
-          <button type="submit" aria-label="検索結果を一覧で見る">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>
-          </button>
-          <input id="spot-search" type="search" autoComplete="off" value={query}
-            placeholder="店名・ジャンル・タグ" onChange={(e) => onSearch(e.target.value)} />
-          {query && <button type="button" aria-label="検索をクリア" onClick={() => onSearch('')}>✕</button>}
-        </form>
+        <SpotSearch query={query} onSearch={onSearch} onFind={onFind} spots={spots} onlyPosted={filter !== 'all'}
+          getCenter={getCenter} onSuggestion={onSuggestion} pending={results?.pending} label={searchLabel} />
         <button type="button" className="browse__toggle" onClick={() => onList(!list)}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             {list ? <path d="M3 6 9 3l6 3 6-3v15l-6 3-6-3-6 3z M9 3v15m6-12v15" />
@@ -59,11 +59,34 @@ export default function SpotBrowser({
           {list ? '地図' : '一覧'}
         </button>
       </div>
-      <FilterBar value={filter} onChange={onFilter} />
+      {!results && <FilterBar value={filter} onChange={onFilter} />}
+      {choosing && (
+        <div className="area-search">
+          <button type="button" disabled={results?.pending} onClick={onFind}>
+            {results ? 'この周辺で再検索' : searchLabel}
+          </button>
+          {results && !results.pending && <GooglePlaceSearch query={query} origin={results.origin} />}
+          {results && <button type="button" onClick={onClear}>終了</button>}
+        </div>
+      )}
+      {choosing && status && !list && <p className="area-status" role="status">{status}</p>}
+      {choosing && !list && !!candidates?.length && (
+        <ul className="place-strip" aria-label="検索地点に近い順のお店">{candidates}</ul>
+      )}
       {list && (
         <div className="browse__results me__list">
+          {results && (
+            <>
+              <div className="browse__summary">
+                <h2>お店の候補<span>{results.places.length}件</span></h2>
+                <small>{results.expanded ? `${range}に拡大・近い順` : '検索地点から近い順'}</small>
+              </div>
+              {!results.places.length && <p className="hint" role="status">{status}</p>}
+              <ul className="area-results">{candidates}</ul>
+            </>
+          )}
           <div className="browse__summary">
-            <h2 aria-live="polite">スポット<span>{spots.length}件</span></h2>
+            <h2 aria-live="polite">投稿済みのスポット<span>{spots.length}件</span></h2>
             {spots.length > 0 && <small>新しい投稿順</small>}
           </div>
           <ul>
@@ -83,7 +106,7 @@ export default function SpotBrowser({
           </ul>
         </div>
       )}
-      {emptyMessage && (
+      {!results && emptyMessage && choosing && (
         <div className={list ? 'browse__empty' : 'toast'} role="status">
           {emptyMessage}
           {canClear && <button type="button" onClick={onClear}>条件をクリア</button>}

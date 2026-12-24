@@ -337,3 +337,113 @@ button:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 @media (max-width: 540px) {
   .activity { margin: auto 0 0; height: 88dvh; padding-bottom: var(--safe-b); border-radius: 22px 22px 0 0; }
 }
+
+/* 地図でお店を選んで、そのまま投稿 */
+.area-search { display: flex; justify-content: center; gap: 8px; }
+.browse__bar + .area-search { margin-top: 10px; }
+.area-search button, .area-status {
+  background: white; border-radius: 24px; box-shadow: 0 2px 10px rgb(20 33 61 / .18);
+  padding: 9px 16px; font-size: 14px; font-weight: 700; color: #2147c7;
+}
+.area-search button { min-height: 40px; border: 1px solid var(--line); }
+.area-search button:disabled { color: var(--sub); }
+.area-search button + button { color: var(--ink); }
+.area-status { width: fit-content; max-width: 90%; margin: 6px auto 0; color: var(--ink); font-size: 13px; text-align: center; pointer-events: none; }
+.browse--list .area-search { margin-bottom: 12px; }
+.browse--list .area-search button { box-shadow: none; }
+.browse .area-results { margin-bottom: 18px; }
+.browse:not(.browse--list) .toast { top: calc(100% + 8px); }
+.place-pin, .leaflet-marker-icon.place-pin {
+  display: grid; place-items: center; width: 36px; height: 36px; flex: none;
+  border-radius: 50%; border: 3px solid #fff; color: #fff; font: 700 15px/1 system-ui, sans-serif;
+  background: #244cdb; box-shadow: 0 2px 6px rgb(20 33 61 / .35);
+}
+.place-strip {
+  position: fixed; left: 0; right: 112px; bottom: calc(var(--nav-h) + var(--safe-b) + 18px);
+  display: flex; gap: 8px; margin: 0; padding: 8px 12px; list-style: none; overflow-x: auto;
+  scroll-snap-type: x proximity; scroll-padding: 12px; scrollbar-width: none;
+}
+.place-strip li { flex: none; scroll-snap-align: start; }
+.place-strip .me__row { width: 168px; padding: 8px; gap: 7px; font-size: 14px; background: white; box-shadow: 0 2px 8px rgb(20 33 61 / .2); }
+.place-strip .me__detail strong { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.place-strip .me__detail { grid-template-columns: minmax(0, 1fr); gap: 1px; }
+.place-strip .place-pin { box-shadow: none; }
+.place-pin.place-pin--selected { outline: 4px solid var(--ink); background: var(--ink); }
+.place-pin:focus-visible { outline: 4px solid var(--mikan); }
+.sheet__bar { height: 52px; }
+.sheet__close { top: 5px; width: 42px; height: 42px; }
+.sheet__post { min-height: 40px; padding: 8px 18px; border-radius: 14px; background: var(--ink); color: white; font-weight: 700; }
+.place-preview { text-align: center; padding: 14px 18px 18px; }
+.place-preview > div { max-width: 500px; padding: 0 30px; margin: 0 auto 12px; overflow-wrap: anywhere; }
+.place-preview h2 { margin: 0; font-size: 18px; }
+.place-preview p { margin: 3px 0 0; font-size: 13px; color: var(--sub); }
+.place-preview p:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.place-preview .sheet__post { width: min(100%, 400px); }
+.composer.post {
+  position: fixed; inset: auto 0 0; height: auto; max-height: 77dvh; width: 100%;
+  max-width: 520px; padding: 0 18px; margin: 0 auto; overscroll-behavior: contain;
+  color: var(--ink); background: white; border: 0; border-radius: 22px 22px 0 0; overflow-wrap: anywhere;
+}
+.composer::backdrop { background: rgb(20 33 61 / .44); }
+.composer__bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; }
+.composer__bar .post__title { font-size: 20px; margin: 0; }
+.composer__bar .post__title small { display: block; font-size: 13px; color: var(--sub); }
+.composer .photo { min-height: 68px; }
+.composer__bar .link { font-size: 14px; min-height: 42px; }
+.composer > .hint { margin: 0 0 8px; line-height: 1.5; }
+.composer .post__submit { padding-bottom: calc(12px + var(--safe-b)); background: white; }
+
+/* 店名検索の補助として、設定済みの場合のみ Google 検索を表示 */
+.area-search:has([aria-haspopup]) { gap: 5px; flex-wrap: wrap; }
+.area-search:has([aria-haspopup]) > button { padding: 8px 10px; font-size: 13px; }
+.area-search .google-places .activity__close { padding: 6px; box-shadow: none; color: var(--ink); background: var(--mist); }
+.google-places h2 { overflow-wrap: anywhere; }
+.google-places > .hint { padding: 10px 18px; }
+.google-places .hint a { display: block; padding-top: 8px; color: var(--blue); }
+.google-places__results { min-height: 0; flex: 1; overflow-y: auto; }
+.google-places__results gmp-place-search { display: block; height: 100%; }
+
+/* 地図と一覧で共通の入力候補 */
+.browse__bar { position: relative; z-index: 1; }
+.browse:has(.suggestions) > :is(.filters, .area-search, .area-status, .toast) { visibility: hidden; }
+.suggestions {
+  position: absolute; top: calc(100% + 8px); left: 12px; right: 12px;
+  display: flex; flex-direction: column; max-height: min(400px, 44dvh);
+  color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 16px;
+  box-shadow: 0 6px 22px rgb(20 33 61 / .2); overflow: hidden;
+}
+.suggestions__header {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px;
+  padding: 10px 14px 6px; color: var(--sub); font-size: 12px;
+}
+.suggestions__header a { color: inherit; }
+.suggestions ul { list-style: none; margin: 0; padding: 0 6px; overflow-y: auto; overscroll-behavior: contain; }
+.suggestions button { width: 100%; color: var(--ink); font-size: 15px; }
+.suggestions .me__row { display: flex; height: auto; gap: 10px; padding: 6px 10px; line-height: 1.35; }
+.suggestions .me__row:hover, .suggestions .me__row[aria-selected='true'] { background: var(--mist); }
+.suggestions .me__detail { gap: 2px; grid-template-columns: minmax(0, 1fr); }
+.suggestions .me__detail > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.suggestions .suggestions__find { color: #2147c7; font-size: 14px; font-weight: 700; border-top: 1px solid var(--line); }
+
+/* プロフィール写真と投稿ごとの共有先 */
+.avatar, .pin__face { position: relative; overflow: hidden; }
+.avatar img, .leaflet-container .pin .pin__face img {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+}
+img.avatar { object-fit: cover; }
+.matches .avatar, .with .avatar, .chips .avatar { display: inline-grid; vertical-align: middle; margin-right: 3px; }
+.profile-photo__row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.profile-photo__row .avatar { width: 68px; height: 68px; font-size: 32px; }
+.profile-photo__row .link { padding: 10px 0; cursor: pointer; }
+.profile-photo__row label:focus-within { outline: 3px solid var(--blue); border-radius: 6px; }
+.profile-photo [role='status']:empty { display: none; }
+.audience label {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line);
+  border-radius: 12px; min-height: 44px; font-size: 15px; cursor: pointer; overflow-wrap: anywhere;
+}
+.audience label:has(:checked) { background: var(--mist); border-color: var(--ink); font-weight: 700; }
+.audience input { flex: none; width: 20px; height: 20px; accent-color: var(--ink); margin: 0; }
+.audience .hint, .profile-photo .hint { margin: 0; }
+.audience label small { color: var(--sub); }
+.composer .post__submit { flex-direction: column; }
+.composer .post__submit small { font-weight: 700; overflow-wrap: anywhere; max-height: 4em; overflow-y: auto; }

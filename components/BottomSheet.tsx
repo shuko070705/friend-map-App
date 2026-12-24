@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 import { useFriend, useGroup } from '@/lib/profiles'
 import { GENRE_EMOJI, type Post, type Spot } from '@/lib/types'
 import PostPhoto from './PostPhoto'
+import Avatar from './Avatar'
 import { MatchNames, useMatches } from './FriendActivity'
 
 type Actions = {
@@ -16,11 +17,12 @@ type Actions = {
 type Props = Actions & {
   spots: Spot[] // 近い順に並んだカード
   activeId: string
+  onPost: () => void
   onActiveChange: (id: string) => void
   onClose: () => void
 }
 
-export default function BottomSheet({ spots, activeId, onActiveChange, onClose, ...actions }: Props) {
+export default function BottomSheet({ spots, activeId, onPost, onActiveChange, onClose, ...actions }: Props) {
   const rail = useRef<HTMLDivElement>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>()
   const firstId = spots[0]?.id
@@ -52,7 +54,7 @@ export default function BottomSheet({ spots, activeId, onActiveChange, onClose, 
   return (
     <section className="sheet" aria-label="スポットの詳細">
       <div className="sheet__bar">
-        <span className="sheet__grip" aria-hidden />
+        <button className="sheet__post" type="button" disabled={actions.deleting} aria-haspopup="dialog" onClick={onPost}>＋ ここに投稿</button>
         <button className="sheet__close" onClick={onClose} aria-label="閉じる">✕</button>
       </div>
       <div className="rail" ref={rail} onScroll={onScroll}>
@@ -97,7 +99,7 @@ function SpotCard({ spot, active, onToggleWant, onProfile, onEdit, onDelete, del
             const f = friendOf(p.friendId)
             return (
               <li key={p.id}>
-                <span className="avatar" style={{ background: f.color }} aria-label={f.name}>{f.face}</span>
+                <Avatar friend={f} />
                 <span className="post-entry">
                   <small>
                     {friendIds?.has(p.friendId)
@@ -107,7 +109,9 @@ function SpotCard({ spot, active, onToggleWant, onProfile, onEdit, onDelete, del
                   </small>
                   {p.comment}
                   {p.companions && p.companions.length > 0 && (
-                    <small className="with"> 👥 {p.companions.map((id) => friendOf(id).face).join(' ')}</small>
+                    <small className="with"> 👥 {p.companions.map((id) => (
+                      <Avatar key={id} friend={friendOf(id)} label={friendOf(id).name} />
+                    ))}</small>
                   )}
                   {p.friendId === me && (
                     <span className="post-actions">

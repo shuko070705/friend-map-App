@@ -3,6 +3,8 @@ import { useCallback, useState, type FormEvent } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAccountQuery, useGroup, type Group } from '@/lib/profiles'
 import PasswordForm from './PasswordForm'
+import Avatar from './Avatar'
+import ProfilePhotoSettings from './ProfilePhotoSettings'
 
 const readGroups = () => supabase.from('groups').select('id,name,invite_code').order('name').returns<Group[]>()
 
@@ -72,6 +74,7 @@ export default function FriendsPanel({ onChanged, onProfile }: Props) {
 
   return (
     <>
+      <ProfilePhotoSettings />
       <div className="field">
         <h2>友達コード（友達追加用）</h2>
         <p className="hint">このコードを教えた人は、あなたを友達に追加できます。友達にだけ送ってください。</p>
@@ -98,7 +101,7 @@ export default function FriendsPanel({ onChanged, onProfile }: Props) {
           {friendIds && Array.from(friendIds, (id) => (
             <li key={id}>
               <button type="button" className="friend-link" aria-haspopup="dialog" disabled={busy || !friends[id]} onClick={() => onProfile(id)}>
-                <span className="avatar" style={{ background: friends[id]?.color }} aria-hidden>{friends[id]?.face ?? '🙂'}</span>
+                <Avatar friend={friends[id]} />
                 {friends[id]?.name ?? (profileError ? '名前を取得できません' : '読み込み中…')}
                 <span className="me__arrow" aria-hidden />
               </button>
@@ -126,7 +129,7 @@ export default function FriendsPanel({ onChanged, onProfile }: Props) {
 
       <div className="field">
         <h2>グループ（任意）</h2>
-        <p className="hint">参加すると、メンバー同士で過去の投稿や写真も見られます。友達の追加や投稿はグループに入らなくてもできます。</p>
+        <p className="hint">参加すると、そのグループに共有された過去の投稿や写真も見られます。グループに入らなくても友達の追加や投稿ができます。</p>
         {groups.error && <LoadError label="グループ一覧" message={groups.error} retry={groups.reload} />}
         {groups.data?.map((group) => (
           <div className="group-row" key={group.id}>

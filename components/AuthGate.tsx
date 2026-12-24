@@ -36,7 +36,12 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
 }
 
 // 地図に必要な公開範囲内の表示名とアイコンだけを取得する。
-const readProfiles = () => supabase.from('profiles').select('id,name,face,color').returns<Friend[]>()
+const readProfiles = async () => {
+  const result = await supabase.from('profiles').select('id,name,face,color,avatar_path').returns<Friend[]>()
+  // SQL 実行前も地図や表示名は使えるようにする。
+  if (result.error?.code === '42703') return supabase.from('profiles').select('id,name,face,color').returns<Friend[]>()
+  return result
+}
 const readFriends = () => supabase.from('friendships').select('friend_id').returns<{ friend_id: string }[]>()
 
 function Account({ me, children }: { me: string; children: React.ReactNode }) {
@@ -45,7 +50,30 @@ function Account({ me, children }: { me: string; children: React.ReactNode }) {
   const friendIds = useMemo(() => friendships.data
     ? new Set(friendships.data.map((row) => row.friend_id).filter((id) => id !== me))
     : null, [friendships.data, me])
-  const friends = useMemo(() => Object.fromEntries((data ?? []).map((p) => [p.id, p])), [data])
+  // 同じ人が複数のピンに出ても写真は一度だけ取得する。再読込・ログアウト時に破棄する。
+  const [photos, setPhotos] = useState<Record<string, string>>({})
+  useEffect(() => {
+    let disposed = false
+    const urls: string[] = []
+    setPhotos({})
+    for (const profile of data ?? []) {
+      const path = profile.avatar_path
+      if (!path) continue
+      supabase.storage.from('profile-photos').download(path).then(({ data: blob, error }) => {
+        if (disposed || error || !blob) return
+        const url = URL.createObjectURL(blob)
+        urls.push(url)
+        setPhotos((prev) => ({ ...prev, [path]: url }))
+      }).catch(() => { /* 取得できないときは元の絵文字を使う */ })
+    }
+    return () => {
+      disposed = true
+      urls.forEach((url) => URL.revokeObjectURL(url))
+    }
+  }, [data])
+  const friends = useMemo(() => Object.fromEntries((data ?? []).map((p) => [
+    p.id, { ...p, avatarUrl: p.avatar_path ? photos[p.avatar_path] : undefined },
+  ])), [data, photos])
   const profileError = error || (data && !friends[me] ? '自分のプロフィールが見つかりません。' : '')
   const reload = async () => { await Promise.all([reloadProfiles(), friendships.reload()]) }
 

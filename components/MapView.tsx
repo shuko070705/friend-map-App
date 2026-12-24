@@ -1,9 +1,10 @@
 'use client'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { CircleMarker, MapContainer, Marker, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { CAMPUS_CENTER } from '@/lib/dummyData'
+import type { LatLng, Place } from '@/lib/places'
+import type { PlaceResults } from '@/lib/usePlaceSearch'
 import { useFriend } from '@/lib/profiles'
 import { GENRE_EMOJI, type Friend, type Spot } from '@/lib/types'
 
@@ -11,12 +12,27 @@ const SHEET_OFFSET_PX = 140 // ボトムシートで隠れる分だけピンを�
 
 function pinIcon(spot: Spot, active: boolean, first: Friend) {
   const hot = spot.posts.length >= 2 // 複数人のおすすめは大きく目立たせる
-  const html = `
-    <div class="pin ${hot ? 'pin--hot' : ''} ${active ? 'pin--active' : ''}" style="--c:${first.color}">
-      <div class="pin__face">${first.face}</div>
-      <div class="pin__genre">${GENRE_EMOJI[spot.genre]}</div>
-      ${hot ? `<div class="pin__count">${spot.posts.length}</div>` : ''}
-    </div>`
+  const html = document.createElement('div')
+  html.className = `pin ${hot ? 'pin--hot' : ''} ${active ? 'pin--active' : ''}`
+  const face = document.createElement('div')
+  face.className = 'pin__face'
+  face.style.backgroundColor = first.color
+  if (first.avatarUrl) {
+    const photo = document.createElement('img')
+    photo.alt = ''
+    photo.src = first.avatarUrl
+    face.append(photo)
+  } else face.textContent = first.face
+  const genre = document.createElement('div')
+  genre.className = 'pin__genre'
+  genre.textContent = GENRE_EMOJI[spot.genre]
+  html.append(face, genre)
+  if (hot) {
+    const count = document.createElement('div')
+    count.className = 'pin__count'
+    count.textContent = String(spot.posts.length)
+    html.append(count)
+  }
   return L.divIcon({ html, className: 'pin-wrap', iconSize: [60, 66], iconAnchor: [30, 62] })
 }
 
@@ -37,7 +53,7 @@ function PinMarker({ spot, active, onSelect }: { spot: Spot; active: boolean; on
 }
 
 /** 選択中スポットへ地図を移動（シートの分だけ下にずらして表示） */
-function FlyToActive({ spot }: { spot: Spot | null }) {
+function FlyToActive({ spot }: { spot: LatLng | null }) {
   const map = useMap()
   useEffect(() => {
     if (!spot) return
@@ -49,9 +65,39 @@ function FlyToActive({ spot }: { spot: Spot | null }) {
   return null
 }
 
-function TapBackground({ onTap }: { onTap: () => void }) {
-  useMapEvents({ click: onTap })
+function MapEvents({ onTap, center, results }: {
+  onTap: () => void
+  center: MutableRefObject<LatLng>
+  results: PlaceResults | null
+}) {
+  const map = useMapEvents({
+    click: onTap,
+    moveend: ({ target }) => {
+      const { lat, lng } = target.getCenter()
+      center.current = { lat, lng }
+    },
+  })
+  useEffect(() => {
+    if (!results?.places.length) return
+    const bounds = L.latLngBounds(results.places.map((p): L.LatLngTuple => [p.lat, p.lng]))
+    map.fitBounds(bounds, { maxZoom: 17, paddingTopLeft: [38, 160], paddingBottomRight: [38, 100], animate: false })
+  }, [map, results])
   return null
+}
+
+function PlacePin({ place, number, selected, onPlace }: {
+  place: Place; number: number; selected: boolean; onPlace: (place: Place) => void
+}) {
+  const icon = useMemo(() => L.divIcon({
+    className: selected ? 'place-pin place-pin--selected' : 'place-pin',
+    html: String(number), iconSize: [36, 36], iconAnchor: [18, 18],
+  }), [number, selected])
+  return (
+    <Marker position={[place.lat, place.lng]} icon={icon} title={`${number} ${place.name}`} alt={place.name}
+      zIndexOffset={selected ? 1800 : 1200} eventHandlers={{ click: () => onPlace(place) }}>
+      <Tooltip direction="top" offset={[0, -18]}>{place.name}</Tooltip>
+    </Marker>
+  )
 }
 
 function LocateButton({ onFound }: { onFound: (point: L.LatLngTuple) => void }) {
@@ -102,24 +148,29 @@ function LocateButton({ onFound }: { onFound: (point: L.LatLngTuple) => void }) 
 
 type Props = {
   spots: Spot[]
+  center: MutableRefObject<LatLng>
+  results: PlaceResults | null
+  selected: Place | null
+  onPlace: (place: Place) => void
+  onLocate: () => void
   activeId: string | null
   onSelect: (s: Spot) => void
   onBackgroundTap: () => void
 }
 
-export default function MapView({ spots, activeId, onSelect, onBackgroundTap }: Props) {
+export default function MapView({ spots, activeId, onSelect, onBackgroundTap, center, results, selected, onPlace, onLocate }: Props) {
   const active = spots.find((s) => s.id === activeId) ?? null
   const map = useRef<L.Map>(null)
   const [location, setLocation] = useState<L.LatLngTuple | null>(null)
   return (
     <>
-      <MapContainer ref={map} center={CAMPUS_CENTER} zoom={16} zoomControl={false} className="map">
+      <MapContainer ref={map} center={center.current} zoom={16} zoomControl={false} className="map">
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
-        <TapBackground onTap={onBackgroundTap} />
-        <FlyToActive spot={active} />
+        <MapEvents onTap={onBackgroundTap} center={center} results={results} />
+        <FlyToActive spot={selected ?? active} />
         {location && (
           <CircleMarker center={location} radius={8} pathOptions={{ color: '#fff', weight: 3, fillColor: '#2f5bff', fillOpacity: 1 }}>
             <Tooltip permanent direction="bottom">現在地</Tooltip>
@@ -128,8 +179,12 @@ export default function MapView({ spots, activeId, onSelect, onBackgroundTap }: 
         {spots.map((s) => (
           <PinMarker key={s.id} spot={s} active={s.id === activeId} onSelect={onSelect} />
         ))}
+        {results?.places.map((place, i) => (
+          <PlacePin key={i} place={place} number={i + 1} selected={place === selected} onPlace={onPlace} />
+        ))}
       </MapContainer>
-      {!active && <LocateButton onFound={(point) => {
+      {!active && !selected && <LocateButton onFound={(point) => {
+        onLocate()
         setLocation(point)
         map.current?.setView(point, Math.max(map.current.getZoom(), 16), { animate: false })
       }} />}

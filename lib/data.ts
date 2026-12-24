@@ -45,17 +45,34 @@ export async function fetchSpots(): Promise<Spot[]> {
 }
 
 // DB の変更が成功した後に、不要になった自分の写真だけを Storage から削除する。
-async function removePhoto(path: string) {
+async function removePhoto(path: string, bucket: 'photos' | 'profile-photos' = 'photos') {
   try {
-    const { data, error } = await supabase.storage.from('photos').remove([path])
+    const { data, error } = await supabase.storage.from(bucket).remove([path])
     return !error && !!data?.length
   } catch {
     return false
   }
 }
 
+export type Audience = { share_friends: boolean; group_ids: string[] }
+type ShareGroup = { id: string; name: string; group_members: { user_id: string }[] }
+
+// 共有先は投稿者が編集画面を開いたときにだけ取得する。
+export async function readPostSettings(postId?: string) {
+  const [groups, saved] = await Promise.all([
+    supabase.from('groups').select('id,name,group_members(user_id)').order('name').returns<ShareGroup[]>(),
+    postId ? supabase.from('post_audiences').select('share_friends,group_ids')
+      .eq('post_id', postId).single<Audience>() : null,
+  ])
+  if (groups.error) throw groups.error
+  if (saved?.error) throw saved.error
+  const audience = saved?.data ?? { share_friends: true, group_ids: [] }
+  return { data: { groups: groups.data, audience }, error: null }
+}
+
 type PostInput = {
   me: string
+  audience: Audience
   post?: Post
   spotId?: string
   newSpot?: { name: string; lat: number; lng: number; genre: Genre; scene: Scene; budget: number }
@@ -66,12 +83,35 @@ type PostInput = {
   clearPhoto: boolean
 }
 
+function photoFileId() {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  // スマホから開く開発用の HTTP でも使える乱数で、写真の保存名を作る。
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+export async function updateAvatar(me: string, previous: string | null, photo: Blob | null) {
+  const path = photo ? `${me}/${photoFileId()}.jpg` : null
+  if (path && photo) {
+    const { error } = await supabase.storage.from('profile-photos').upload(path, photo, { contentType: 'image/jpeg' })
+    if (error) throw new Error('写真をアップロードできませんでした。')
+  }
+  try {
+    const { error } = await supabase.from('profiles').update({ avatar_path: path }).eq('id', me).select('id').single()
+    if (error) throw error
+  } catch {
+    if (path) await removePhoto(path, 'profile-photos')
+    throw new Error('写真を変更できませんでした。ページを再読み込みしてご確認ください。')
+  }
+  return !previous || removePhoto(previous, 'profile-photos')
+}
+
 export async function savePost(input: PostInput) {
   const { me, post, file } = input
   if (post && post.friendId !== me) throw new Error('自分の投稿だけ編集できます。')
   let path = input.clearPhoto ? null : post?.photoPath ?? null
   if (file) {
-    path = `${me}/${crypto.randomUUID()}.jpg`
+    path = `${me}/${photoFileId()}.jpg`
     const blob = await resizeImage(file)
     const { error } = await supabase.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg' })
     if (error) throw new Error('写真をアップロードできませんでした。')
@@ -81,7 +121,11 @@ export async function savePost(input: PostInput) {
     const { data, error } = await supabase.rpc('save_post', {
       p_post_id: post?.id ?? null, p_spot_id: input.spotId ?? null, p_new_spot: input.newSpot ?? null,
       p_comment: input.comment.trim(), p_tags: input.tags, p_photo_path: path, p_companions: input.companions,
+      p_share_friends: input.audience.share_friends, p_group_ids: input.audience.group_ids,
     })
+    if (error?.message === 'invalid audience' || error?.message === 'invalid companions') {
+      throw new Error('グループや友達の情報が変わりました。投稿画面を開き直して共有先を確認してください。')
+    }
     if (error || typeof data !== 'string') throw new Error('投稿を保存できませんでした。ページを再読み込みしてご確認ください。')
     const cleaned = post?.photoPath && post.photoPath !== path ? await removePhoto(post.photoPath) : true
     return { spotId: data, cleaned }
