@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { CircleMarker, MapContainer, Marker, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -7,40 +8,57 @@ import { CAMPUS_CENTER } from '@/lib/dummyData'
 import type { LatLng, Place } from '@/lib/places'
 import type { PlaceResults } from '@/lib/usePlaceSearch'
 import { useFriend } from '@/lib/profiles'
-import { GENRE_EMOJI, type Friend, type Spot } from '@/lib/types'
+import { GENRE_EMOJI, type Spot } from '@/lib/types'
+import { downloadPhoto } from '@/lib/image'
+import { supabase } from '@/lib/supabase'
+import Avatar from './Avatar'
 
 const SHEET_OFFSET_PX = 140 // ボトムシートで隠れる分だけピンを上にずらす
 
-function pinIcon(spot: Spot, active: boolean, first: Friend) {
-  const hot = spot.posts.length >= 2 // 複数人のおすすめは大きく目立たせる
-  const html = document.createElement('div')
-  html.className = `pin ${hot ? 'pin--hot' : ''} ${active ? 'pin--active' : ''}`
-  const face = document.createElement('div')
-  face.className = 'pin__face'
-  face.style.backgroundColor = first.color
-  if (first.avatarUrl) {
-    const photo = document.createElement('img')
-    photo.alt = ''
-    photo.src = first.avatarUrl
-    face.append(photo)
-  } else face.textContent = first.face
-  const genre = document.createElement('div')
-  genre.className = 'pin__genre'
-  genre.textContent = GENRE_EMOJI[spot.genre]
-  html.append(face, genre)
-  if (hot) {
-    const count = document.createElement('div')
-    count.className = 'pin__count'
-    count.textContent = String(spot.posts.length)
-    html.append(count)
-  }
-  return L.divIcon({ html, className: 'pin-wrap', iconSize: [60, 66], iconAnchor: [30, 62] })
+// 画面に入ったピンだけ取得し、正常に表示できる写真だけを絵文字に重ねる。
+function PinPhoto({ path }: { path: string }) {
+  const layer = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    const target = layer.current
+    if (!target) return
+    let disposed = false
+    let url: string | undefined
+    const load = async () => {
+      const { data, error } = await downloadPhoto(supabase, 'photos', path)
+      if (disposed || error || !data) return
+      const image = new Image()
+      image.alt = ''
+      url = URL.createObjectURL(data)
+      image.src = url
+      await image.decode()
+      if (!disposed) target.replaceChildren(image)
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (disposed || !entry.isIntersecting) return
+      observer.disconnect()
+      void load().catch(() => { if (url) URL.revokeObjectURL(url) })
+    })
+    observer.observe(target)
+    return () => {
+      disposed = true
+      observer.disconnect()
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [path])
+  return <span ref={layer} className="pin__photo" />
 }
 
-function PinMarker({ spot, active, onSelect }: { spot: Spot; active: boolean; onSelect: (s: Spot) => void }) {
+function PinMarker({ spot, active, photoPath, onSelect }: {
+  spot: Spot; active: boolean; photoPath?: string; onSelect: (s: Spot) => void
+}) {
   const friendOf = useFriend()
   const first = friendOf(spot.posts[0].friendId)
-  const icon = useMemo(() => pinIcon(spot, active, first), [spot, active, first])
+  const hot = spot.posts.length >= 2
+  // 選択・解除やプロフィール更新で Leaflet のアイコンや写真を作り直さない。
+  const [host] = useState(() => document.createElement('div'))
+  const icon = useMemo(() => L.divIcon({
+    html: host, className: 'pin-wrap', iconSize: [60, 66], iconAnchor: [30, 62],
+  }), [host])
   return (
     <Marker
       position={[spot.lat, spot.lng]}
@@ -49,7 +67,20 @@ function PinMarker({ spot, active, onSelect }: { spot: Spot; active: boolean; on
       icon={icon}
       zIndexOffset={active ? 1000 : spot.posts.length * 10}
       eventHandlers={{ click: () => onSelect(spot) }}
-    />
+    >
+      {createPortal(
+        <div className={`pin ${hot ? 'pin--hot' : ''} ${active ? 'pin--active' : ''}`}>
+          <span className="sr-only">{spot.name}、開拓者 {first.name}、投稿{spot.posts.length}件</span>
+          <span className={`pin__cover pin__cover--${spot.genre}`} aria-hidden>
+            {spot.genre === 'izakaya' ? '🍺' : GENRE_EMOJI[spot.genre]}
+            {photoPath && <PinPhoto key={photoPath} path={photoPath} />}
+          </span>
+          <Avatar friend={first} />
+          {hot && <span className="pin__count" aria-hidden>{spot.posts.length}</span>}
+        </div>,
+        host,
+      )}
+    </Marker>
   )
 }
 
@@ -202,8 +233,10 @@ export default function MapView({ spots, activeId, onSelect, onBackgroundTap, ce
             <Tooltip permanent direction="bottom">現在地</Tooltip>
           </CircleMarker>
         )}
+        {/* 現在地を確認中の仮の地図では、写真の取得を始めない。 */}
         {spots.map((s) => (
-          <PinMarker key={s.id} spot={s} active={s.id === activeId} onSelect={onSelect} />
+          <PinMarker key={s.id} spot={s} active={s.id === activeId}
+            photoPath={center ? s.photoPath : undefined} onSelect={onSelect} />
         ))}
         {results?.places.map((place, i) => (
           <PlacePin key={i} place={place} number={i + 1} selected={place === selected} onPlace={onPlace} />

@@ -31,28 +31,38 @@ button:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 
 /* ピン */
 .pin-wrap { background: none; border: 0; }
-.pin { position: relative; width: 60px; height: 66px; display: grid; place-items: start center; transition: transform .15s; transform-origin: 50% 94%; }
+.pin {
+  position: relative; width: 60px; height: 66px; display: grid; place-items: start center;
+  transition: transform .15s; transform-origin: 50% 94%; line-height: 1;
+}
 .pin::after {
-  content: ''; position: absolute; bottom: 0; left: 50%; margin-left: -7px;
-  border: 7px solid transparent; border-top: 9px solid #fff; border-bottom: 0;
+  content: ''; position: absolute; bottom: 4px; left: 50%; margin-left: -7px;
+  border: 7px solid transparent; border-top: 10px solid #fff; border-bottom: 0;
   filter: drop-shadow(0 2px 1px rgb(20 33 61 / .2));
 }
-.pin__face {
-  width: 44px; height: 44px; margin-top: 4px; border-radius: 50%; display: grid; place-items: center;
-  font-size: 22px; background: var(--c); border: 3px solid #fff; box-shadow: 0 3px 8px rgb(20 33 61 / .3);
+.pin__cover {
+  position: relative; overflow: hidden; display: grid; place-items: center;
+  width: 52px; height: 52px; margin-top: 2px; border: 3px solid #fff; border-radius: 50%;
+  font-size: 26px; box-shadow: 0 2px 4px rgb(20 33 61 / .18), 0 5px 12px rgb(20 33 61 / .18);
 }
-.pin__genre {
-  position: absolute; right: 2px; top: 30px; width: 24px; height: 24px; border-radius: 50%;
-  display: grid; place-items: center; font-size: 14px; background: #fff; box-shadow: 0 1px 4px rgb(20 33 61 / .3);
+.pin__cover--ramen { background: #ffdbca; }
+.pin__cover--don { background: #ceefe4; }
+.pin__cover--cafe { background: #f0dfca; }
+.pin__cover--sweets { background: #ffdaeb; }
+.pin__cover--izakaya { background: #ffedac; }
+.pin__photo { position: absolute; inset: 0; }
+.pin > .avatar {
+  position: absolute; right: 0; top: 34px; width: 24px; height: 24px;
+  border: 2px solid #fff; box-shadow: 0 1px 5px rgb(20 33 61 / .32);
 }
-.pin--hot { transform: scale(1.18); }
-.pin--hot .pin__face { box-shadow: 0 0 0 3px var(--mikan), 0 3px 10px rgb(255 122 26 / .5); }
+.pin--hot { transform: scale(1.08); }
+.pin--hot .pin__cover { box-shadow: 0 0 0 2px var(--mikan), 0 3px 10px rgb(20 33 61 / .32); }
 .pin__count {
-  position: absolute; left: 2px; top: 0; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px;
-  background: var(--mikan); color: #fff; font-size: 12px; font-weight: 700; display: grid; place-items: center; border: 2px solid #fff;
+  position: absolute; left: 0; top: 0; min-width: 22px; height: 22px; padding: 0 4px; border-radius: 11px;
+  background: var(--ink); color: #fff; font-size: 12px; font-weight: 700; display: grid; place-items: center; border: 2px solid #fff;
 }
-.pin--active { transform: scale(1.3); }
-.pin--active .pin__face { box-shadow: 0 0 0 4px var(--blue), 0 3px 10px rgb(47 91 255 / .5); }
+.pin--active { transform: scale(1.22); }
+.pin--active .pin__cover { box-shadow: 0 0 0 4px var(--blue), 0 3px 10px rgb(47 91 255 / .5); }
 
 /* ボトムシート */
 .sheet {
@@ -432,8 +442,8 @@ button:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 .suggestions .suggestions__find { color: #2147c7; font-size: 14px; font-weight: 700; border-top: 1px solid var(--line); }
 
 /* プロフィール写真と投稿ごとの共有先 */
-.avatar, .pin__face { position: relative; overflow: hidden; }
-.avatar img, .leaflet-container .pin .pin__face img {
+.avatar { position: relative; overflow: hidden; }
+.avatar img, .leaflet-container .pin .avatar img, .leaflet-container .pin .pin__photo img {
   position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
 }
 img.avatar { object-fit: cover; }
