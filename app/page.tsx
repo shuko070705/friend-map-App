@@ -12,6 +12,7 @@ import BottomSheet from '@/components/BottomSheet'
 import BottomNav, { type Tab } from '@/components/BottomNav'
 import PostForm, { type PostTarget } from '@/components/PostForm'
 import { usePlaceSearch } from '@/lib/usePlaceSearch'
+import { searchTerm } from '@/lib/placeQuery'
 import { distanceLabel, matchesSearch, type Place } from '@/lib/places'
 import MyPage from '@/components/MyPage'
 import FriendActivity from '@/components/FriendActivity'
@@ -59,12 +60,13 @@ function Home() {
   const active = visible.find((s) => s.id === activeId) ?? null
 
   const findPlaces = () => {
-    if (tab === 'me') setQuery('')
+    const nearby = tab === 'me' || searchTerm(query).startsWith('#')
+    if (nearby) setQuery('')
     setTab('map')
     setList(false)
     setActiveId(null)
     setFilter('all')
-    places.search(tab === 'me' ? '' : query)
+    places.search(nearby ? '' : query)
   }
 
   const openPlace = (place: Place) => {
@@ -202,12 +204,12 @@ function Home() {
         <>
           <div className={list ? 'map-layer--hidden' : undefined}>
             <MapView spots={visible} activeId={activeId} onSelect={openFromPin} onBackgroundTap={closeSelection}
-              center={places.center} results={places.results} selected={places.selected} onPlace={openPlace}
+              center={places.center} onCenter={places.setCenter} results={places.results} selected={places.selected} onPlace={openPlace}
               onLocate={places.clear} />
           </div>
           <SpotBrowser
             query={query}
-            getCenter={() => places.center.current}
+            center={places.center}
             onSuggestion={(item, origin) => {
               setQuery(item.name)
               if ('id' in item) {

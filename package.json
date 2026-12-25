@@ -9,10 +9,12 @@
     "lint": "eslint .",
     "test:phase2": "node tests/phase2.mjs",
     "test:photos": "node --test tests/photo-route.mjs",
+    "test:search": "node --test tests/search.mjs",
     "test:staging": "node tests/staging/run.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",
+    "fuse.js": "7.5.0",
     "leaflet": "^1.9.4",
     "next": "^16.5.3",
     "react": "^19.3.1",

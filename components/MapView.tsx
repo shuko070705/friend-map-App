@@ -1,8 +1,9 @@
 'use client'
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { CircleMarker, MapContainer, Marker, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
+import { CAMPUS_CENTER } from '@/lib/dummyData'
 import type { LatLng, Place } from '@/lib/places'
 import type { PlaceResults } from '@/lib/usePlaceSearch'
 import { useFriend } from '@/lib/profiles'
@@ -65,18 +66,42 @@ function FlyToActive({ spot }: { spot: LatLng | null }) {
   return null
 }
 
-function MapEvents({ onTap, center, results }: {
+function MapEvents({ onTap, initial, onCenter, onLocation, results }: {
+  initial: boolean
+  onLocation: (point: L.LatLngTuple) => void
   onTap: () => void
-  center: MutableRefObject<LatLng>
+  onCenter: (point: LatLng) => void
   results: PlaceResults | null
 }) {
   const map = useMapEvents({
     click: onTap,
-    moveend: ({ target }) => {
-      const { lat, lng } = target.getCenter()
-      center.current = { lat, lng }
-    },
+    moveend: ({ target }) => onCenter(target.getCenter().wrap()),
   })
+  // 初回だけ、すでに許可された現在地を使用。地図操作後に遅れて届いた位置は無視する。
+  useEffect(() => {
+    if (!initial) return
+    let cancelled = false
+    const cancel = () => { cancelled = true }
+    const fallback = () => { if (!cancelled) onCenter(map.getCenter().wrap()) }
+    map.on('movestart', cancel)
+    async function locate() {
+      try {
+        const permission = await navigator.permissions?.query({ name: 'geolocation' })
+        if (permission?.state !== 'granted' || !navigator.geolocation) return fallback()
+        if (cancelled) return
+        navigator.geolocation.getCurrentPosition(({ coords }) => {
+          if (cancelled) return
+          const point: L.LatLngTuple = [coords.latitude, coords.longitude]
+          onLocation(point)
+          map.setView(point, map.getZoom(), { animate: false })
+          onCenter(map.getCenter().wrap())
+        }, fallback, { timeout: 5000, maximumAge: 30000 })
+      } catch { fallback() }
+    }
+    void locate()
+    return () => { cancel(); map.off('movestart', cancel) }
+  }, [initial, map, onCenter, onLocation])
+
   useEffect(() => {
     if (!results?.places.length) return
     const bounds = L.latLngBounds(results.places.map((p): L.LatLngTuple => [p.lat, p.lng]))
@@ -148,7 +173,8 @@ function LocateButton({ onFound }: { onFound: (point: L.LatLngTuple) => void }) 
 
 type Props = {
   spots: Spot[]
-  center: MutableRefObject<LatLng>
+  center: LatLng | null
+  onCenter: (point: LatLng) => void
   results: PlaceResults | null
   selected: Place | null
   onPlace: (place: Place) => void
@@ -158,18 +184,18 @@ type Props = {
   onBackgroundTap: () => void
 }
 
-export default function MapView({ spots, activeId, onSelect, onBackgroundTap, center, results, selected, onPlace, onLocate }: Props) {
+export default function MapView({ spots, activeId, onSelect, onBackgroundTap, center, onCenter, results, selected, onPlace, onLocate }: Props) {
   const active = spots.find((s) => s.id === activeId) ?? null
   const map = useRef<L.Map>(null)
   const [location, setLocation] = useState<L.LatLngTuple | null>(null)
   return (
     <>
-      <MapContainer ref={map} center={center.current} zoom={16} zoomControl={false} className="map">
+      <MapContainer ref={map} center={center ?? CAMPUS_CENTER} zoom={16} zoomControl={false} className="map">
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
-        <MapEvents onTap={onBackgroundTap} center={center} results={results} />
+        <MapEvents onTap={onBackgroundTap} initial={!center} onCenter={onCenter} onLocation={setLocation} results={results} />
         <FlyToActive spot={selected ?? active} />
         {location && (
           <CircleMarker center={location} radius={8} pathOptions={{ color: '#fff', weight: 3, fillColor: '#2f5bff', fillOpacity: 1 }}>

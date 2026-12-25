@@ -1,7 +1,23 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
-import { CAMPUS_CENTER } from './dummyData'
-import { NAME_RADII, NEARBY_RADII, nearbyPlaces, searchPlaces, type LatLng, type Place } from './places'
+import { NAME_RADII, NEARBY_RADII, searchPoint, searchTerm } from './placeQuery'
+import { closestPlaces, type LatLng, type Place } from './places'
+import { supabase } from './supabase'
+
+export class SearchLimitError extends Error {}
+
+export async function searchPlaces(text: string, origin: LatLng, radius: number, signal: AbortSignal) {
+  const { data } = await supabase.auth.getSession()
+  if (!data.session) throw new Error('ログインが必要です')
+  const response = await fetch('/api/places', {
+    method: 'POST', signal, cache: 'no-store', redirect: 'error',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + data.session.access_token },
+    body: JSON.stringify({ text, radius, ...searchPoint(origin) }),
+  })
+  if (response.status === 429) throw new SearchLimitError()
+  if (!response.ok) throw new Error('検索できませんでした')
+  return closestPlaces(await response.json(), origin, radius)
+}
 
 export type PlaceResults = {
   origin: LatLng
@@ -13,9 +29,8 @@ export type PlaceResults = {
 }
 
 export function usePlaceSearch() {
-  const center = useRef<LatLng>({ lat: CAMPUS_CENTER[0], lng: CAMPUS_CENTER[1] })
+  const [center, setCenter] = useState<LatLng | null>(null)
   const request = useRef<AbortController | null>(null)
-  const lastNameSearch = useRef(0)
   const [results, setResults] = useState<PlaceResults | null>(null)
   const [selected, select] = useState<Place | null>(null)
 
@@ -37,11 +52,12 @@ export function usePlaceSearch() {
     select(place)
   }
 
-  // 入力中や地図の移動中は外部に検索を送らない。
+  // 検索確定時だけ、該当する店がなければ半径を広げる。
   const search = async (query: string) => {
-    if (request.current) return
-    const term = query.trim()
-    const origin = center.current
+    if (request.current || !center) return
+    const term = searchTerm(query)
+    if (term.startsWith('#')) return
+    const origin = center
     const radii = term ? NAME_RADII : NEARBY_RADII
     const controller = new AbortController()
     request.current = controller
@@ -51,26 +67,19 @@ export function usePlaceSearch() {
         const expanded = radius !== radii[0]
         const state = { origin, radius, expanded, places: [], pending: true, error: '' }
         setResults(state)
-        if (term) {
-          // 範囲を広げるときも Nominatim への問い合わせは1秒以上あける。
-          const wait = lastNameSearch.current + 1100 - Date.now()
-          if (wait > 0) await new Promise((resolve) => window.setTimeout(resolve, wait))
-          if (controller.signal.aborted) return
-          lastNameSearch.current = Date.now()
-        }
         const timeout = window.setTimeout(() => controller.abort(), 18000)
         try {
-          const places = term
-            ? await searchPlaces(term, origin, controller.signal, radius)
-            : await nearbyPlaces(origin, radius, controller.signal)
+          const places = await searchPlaces(term, origin, radius, controller.signal)
           if (request.current !== controller) return
           if (places.length || expanded) {
             setResults({ ...state, places, pending: false })
             return
           }
-        } catch {
+        } catch (error) {
           if (request.current === controller) {
-            setResults({ ...state, pending: false, error: 'お店を検索できませんでした。時間をおいてもう一度お試しください。' })
+            setResults({ ...state, pending: false, error: error instanceof SearchLimitError
+              ? '周辺検索の利用上限です。時間をおいてお試しください。'
+              : 'お店を検索できませんでした。時間をおいてもう一度お試しください。' })
           }
           return
         } finally {
@@ -82,5 +91,5 @@ export function usePlaceSearch() {
     }
   }
 
-  return { center, results, selected, select, search, clear, openSuggestion }
+  return { center, setCenter, results, selected, select, search, clear, openSuggestion }
 }

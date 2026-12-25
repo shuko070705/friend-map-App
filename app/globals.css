@@ -417,6 +417,12 @@ button:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
   padding: 10px 14px 6px; color: var(--sub); font-size: 12px;
 }
 .suggestions__header a { color: inherit; }
+.search-credits { font-size: 11px; line-height: 1.5; color: var(--sub); }
+.search-credits a { color: inherit; }
+.browse > .search-credits {
+  display: block; width: fit-content; margin: 6px auto 0; padding: 2px 8px;
+  background: white; border-radius: 8px; pointer-events: auto; text-align: center;
+}
 .suggestions ul { list-style: none; margin: 0; padding: 0 6px; overflow-y: auto; overscroll-behavior: contain; }
 .suggestions button { width: 100%; color: var(--ink); font-size: 15px; }
 .suggestions .me__row { display: flex; height: auto; gap: 10px; padding: 6px 10px; line-height: 1.35; }

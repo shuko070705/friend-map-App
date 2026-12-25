@@ -1,11 +1,12 @@
 'use client'
 import { useFriend } from '@/lib/profiles'
+import { searchTerm } from '@/lib/placeQuery'
 import { distanceLabel, formatMeters, type Place } from '@/lib/places'
 import type { PlaceResults } from '@/lib/usePlaceSearch'
 import { GENRE_EMOJI, type FilterKey, type Spot } from '@/lib/types'
 import FilterBar from './FilterBar'
 import GooglePlaceSearch from './GooglePlaceSearch'
-import SpotSearch, { type SpotSearchProps } from './SpotSearch'
+import SpotSearch, { SearchCredits, type SpotSearchProps } from './SpotSearch'
 
 type Props = SpotSearchProps & {
   results: PlaceResults | null
@@ -21,13 +22,13 @@ type Props = SpotSearchProps & {
 }
 
 export default function SpotBrowser({
-  query, onSearch, onFind, getCenter, onSuggestion, results, onPlace, choosing, list, onList,
+  query, onSearch, onFind, center, onSuggestion, results, onPlace, choosing, list, onList,
   filter, onFilter, spots, onSelect, emptyMessage, onClear,
 }: Props) {
   const friendOf = useFriend()
   const latest = (spot: Spot) => spot.posts[spot.posts.length - 1].postedAt
   const canClear = !!query || filter !== 'all'
-  const searchLabel = query.trim() ? 'この周辺で店名検索' : 'この周辺のお店を探す'
+  const searchLabel = query.trim() && !searchTerm(query).startsWith('#') ? 'この周辺で店名検索' : 'この周辺のお店を探す'
   const candidates = results?.places.map((place, i) => (
     <li key={i}>
       <button type="button" className="me__row" onClick={() => onPlace(place)}>
@@ -50,7 +51,7 @@ export default function SpotBrowser({
     <section className={list ? 'browse browse--list' : 'browse'} aria-label="スポットを探す">
       <div className="browse__bar">
         <SpotSearch query={query} onSearch={onSearch} onFind={onFind} spots={spots} onlyPosted={filter !== 'all'}
-          getCenter={getCenter} onSuggestion={onSuggestion} pending={results?.pending} label={searchLabel} />
+          center={center} onSuggestion={onSuggestion} pending={results?.pending} label={searchLabel} />
         <button type="button" className="browse__toggle" onClick={() => onList(!list)}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             {list ? <path d="M3 6 9 3l6 3 6-3v15l-6 3-6-3-6 3z M9 3v15m6-12v15" />
@@ -62,13 +63,14 @@ export default function SpotBrowser({
       {!results && <FilterBar value={filter} onChange={onFilter} />}
       {choosing && (
         <div className="area-search">
-          <button type="button" disabled={results?.pending} onClick={onFind}>
-            {results ? 'この周辺で再検索' : searchLabel}
+          <button type="button" disabled={!center || results?.pending} onClick={onFind}>
+            {!center ? '位置を確認中…' : results ? 'この周辺で再検索' : searchLabel}
           </button>
           {results && !results.pending && <GooglePlaceSearch query={query} origin={results.origin} />}
           {results && <button type="button" onClick={onClear}>終了</button>}
         </div>
       )}
+      {!!candidates?.length && <SearchCredits />}
       {choosing && status && !list && <p className="area-status" role="status">{status}</p>}
       {choosing && !list && !!candidates?.length && (
         <ul className="place-strip" aria-label="検索地点に近い順のお店">{candidates}</ul>

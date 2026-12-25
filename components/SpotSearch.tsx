@@ -1,39 +1,74 @@
 'use client'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { formatMeters, loadCampusPlaces, suggestPlaces, type LatLng, type Place } from '@/lib/places'
+import { formatMeters, loadCampusPlaces, nearCampus, suggestPlaces, type LatLng, type Place } from '@/lib/places'
+import { MAX_QUERY, NAME_RADII, searchTerm } from '@/lib/placeQuery'
+import { searchPlaces, SearchLimitError } from '@/lib/usePlaceSearch'
 import { GENRE_EMOJI, type Spot } from '@/lib/types'
+
+export function SearchCredits() {
+  return (
+    <small className="search-credits">
+      <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">Powered by Geoapify</a>
+      {' · '}
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
+    </small>
+  )
+}
+
+type Remote = { term: string; origin: LatLng; places: Place[]; error?: string }
 
 export type SpotSearchProps = {
   query: string
   spots: Spot[]
-  getCenter: () => LatLng
+  center: LatLng | null
   onSearch: (query: string) => void
   onFind: () => void
   onSuggestion: (item: Spot | Place, origin: LatLng) => void
 }
 
 export default function SpotSearch({
-  query, spots, getCenter, onSearch, onFind, onSuggestion, pending, label, onlyPosted,
+  query, spots, center, onSearch, onFind, onSuggestion, pending, label, onlyPosted,
 }: SpotSearchProps & { pending?: boolean; label: string; onlyPosted: boolean }) {
   const input = useRef<HTMLInputElement>(null)
-  const [origin, setOrigin] = useState<LatLng | null>(null)
+  const [focused, setFocused] = useState(false)
+  const [composing, setComposing] = useState(false)
   const [campus, setCampus] = useState<Place[] | null>(null)
-  const [failed, setFailed] = useState(false)
+  const [remote, setRemote] = useState<Remote | null>(null)
   const [active, setActive] = useState(-1)
-  const open = !!origin && !!query.trim()
-  const items = useMemo(() => origin ? suggestPlaces(spots, onlyPosted ? [] : campus ?? [], query, origin) : [],
-    [spots, campus, onlyPosted, query, origin])
-  const activeId = items[active] ? `suggestion-${active}` : undefined
+  const origin = focused ? center : null
+  const term = searchTerm(query)
+  const open = focused && !!term
+  const localOnly = onlyPosted || term.startsWith('#')
+  const useCampus = !!origin && !localOnly && nearCampus(origin)
+  const lookup = open && !localOnly && !composing && term.length >= 2
+  const current = lookup && remote?.term === term && remote.origin === origin ? remote : null
 
-  const start = () => {
-    setOrigin(getCenter())
-    if (!onlyPosted && !campus) {
-      setFailed(false)
-      loadCampusPlaces().then(setCampus).catch(() => setFailed(true))
-    }
-  }
+  useEffect(() => {
+    if (useCampus && !campus) loadCampusPlaces().then(setCampus).catch(() => setCampus([]))
+  }, [useCampus, campus])
+
+  useEffect(() => {
+    if (!lookup || !origin) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(async () => {
+      try {
+        const places = await searchPlaces(term, origin, NAME_RADII[0], controller.signal)
+        if (!controller.signal.aborted) setRemote({ term, origin, places })
+      } catch (error) {
+        if (!controller.signal.aborted) setRemote({ term, origin, places: [],
+          error: error instanceof SearchLimitError ? '周辺検索は利用上限です' : '外部の候補を取得できません' })
+      }
+    }, 400)
+    return () => { window.clearTimeout(timer); controller.abort() }
+  }, [lookup, origin, term])
+
+  const items = useMemo(() => origin
+    ? suggestPlaces(spots, useCampus ? campus ?? [] : [], query, origin, current?.places)
+    : [], [spots, useCampus, campus, query, origin, current])
+  const activeId = items[active] ? `suggestion-${active}` : undefined
   const close = () => {
-    setOrigin(null)
+    setFocused(false)
+    setComposing(false)
     setActive(-1)
   }
   const pick = (item: Spot | Place) => {
@@ -54,18 +89,19 @@ export default function SpotSearch({
         e.preventDefault()
         close()
         input.current?.blur()
-        onFind()
+        if (center && !term.startsWith('#')) onFind()
       }}>
       <label htmlFor="spot-search" className="sr-only">店名・ジャンル・タグで検索</label>
-      <button type="submit" disabled={pending} aria-label={label}>
+      <button type="submit" disabled={pending || !center || term.startsWith('#')} aria-label={label}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>
       </button>
-      <input ref={input} id="spot-search" type="search" autoComplete="off" enterKeyHint="search"
+      <input ref={input} id="spot-search" type="search" maxLength={MAX_QUERY} autoComplete="off" enterKeyHint="search"
         role="combobox" aria-autocomplete="list" aria-expanded={open} aria-activedescendant={activeId}
         aria-controls={open ? 'spot-suggestions' : undefined} placeholder="店名・ジャンル・タグ" value={query}
-        onFocus={start} onClick={() => { if (!origin) start() }}
+        onFocus={() => setFocused(true)} onClick={() => setFocused(true)}
+        onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}
         onChange={(e) => {
-          if (!origin) start()
+          setFocused(true)
           setActive(-1)
           onSearch(e.target.value)
         }}
@@ -91,10 +127,11 @@ export default function SpotSearch({
       {open && (
         <div className="suggestions" onMouseDown={(e) => e.preventDefault()}>
           <div className="suggestions__header">
-            <span role="status">{onlyPosted ? `絞り込み中の候補 ${items.length}件`
-              : failed ? '投稿済みのみ表示中' : !campus ? '候補を読み込み中…'
-              : items.length ? `検索候補 ${items.length}件` : '一致する候補がありません'}</span>
-            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
+            <span role="status">{!center ? '位置を確認中…' : localOnly ? `投稿済みの候補 ${items.length}件`
+              : current?.error || (lookup && !current ? '周辺を検索中…'
+                : items.length ? `5 km以内の候補 ${items.length}件`
+                : term.length < 2 ? '周辺検索は2文字から' : '5 km以内に候補がありません')}</span>
+            {!localOnly && <SearchCredits />}
           </div>
           <ul key={query} id="spot-suggestions" role="listbox" aria-label="お店の検索候補">
             {items.map(({ place, meters }, index) => (
@@ -104,14 +141,14 @@ export default function SpotSearch({
                   <span aria-hidden>{place.genre ? GENRE_EMOJI[place.genre] : '📍'}</span>
                   <span className="me__detail">
                     <strong>{place.name}</strong>
-                    <small>{formatMeters(meters)} ・ {'id' in place ? '投稿済み' : place.address || '大学周辺のお店'}</small>
+                    <small>{formatMeters(meters)} ・ {'id' in place ? '投稿済み' : place.address || '周辺のお店'}</small>
                   </span>
                   <span aria-hidden>{active === index ? '✓' : '›'}</span>
                 </button>
               </li>
             ))}
           </ul>
-          <button type="submit" className="suggestions__find" disabled={pending}>このキーワードで周辺を検索</button>
+          {!term.startsWith('#') && <button type="submit" className="suggestions__find" disabled={!center || pending}>このキーワードで周辺を検索</button>}
         </div>
       )}
     </form>
