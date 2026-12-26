@@ -134,7 +134,7 @@ async function postVisible(u,pid,allowed) {
   const rows=await ok(u.db.from('posts').select('id').eq('id',pid))
   check(rows.length===Number(allowed),'unexpected post visibility')
 }
-async function postTests(users,seed,bytes,network,repeat,openViewer) {
+async function postTests(users,seed,bytes,network,repeat,openViewer,checkPin) {
   const {A,B,C,D,E}=users
   const path=pathFor(A)
   const uploaded=await test('photos.upload',()=>upload(A,'photos',path,bytes))
@@ -226,7 +226,10 @@ async function postTests(users,seed,bytes,network,repeat,openViewer) {
       })
     }
     await test('post.narrow-access',async()=>{
-      await ok(save({}))
+      let narrowed=false
+      const narrow=async()=>{ await ok(save({})); narrowed=true }
+      if(uploaded && checkPin) await test('browser.pin-share-revoked',()=>checkPin({path,narrow}))
+      if(!narrowed) await narrow()
       for(const u of [B,C]) {
         await postVisible(u,pid,false)
         if(uploaded) await fileRead(u,'photos',path,false)
@@ -380,7 +383,7 @@ async function groupTests({A,B,C,D,E},attach,repeat,flags) {
   }
 }
 
-export async function writeChecks(users,seed,flags,openViewer) {
+export async function writeChecks(users,seed,flags,openViewer,checkPin) {
   const {A,B,C,D,E}=users
   const bytes=await jpeg()
   await storageLimits(A,bytes)
@@ -388,7 +391,7 @@ export async function writeChecks(users,seed,flags,openViewer) {
   const repeat=flags.has('--storage-only')
   if(!repeat) await test('wishlist.create-read',()=>wishlist(users,seed.sid))
   const network=attach=>groupTests(users,attach,repeat,flags)
-  await test('post.create',()=>postTests(users,seed,bytes,network,repeat,openViewer))
+  await test('post.create',()=>postTests(users,seed,bytes,network,repeat,openViewer,checkPin))
   if(repeat) return
   await test('friend.reject',()=>request(flags.has('--alternate')?B:E,D,'reject'))
   await test('friend.cancel',()=>request(C,flags.has('--alternate')?E:B,'cancel'))

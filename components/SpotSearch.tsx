@@ -96,6 +96,7 @@ export default function SpotSearch({
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>
       </button>
       <input ref={input} id="spot-search" type="search" maxLength={MAX_QUERY} autoComplete="off" enterKeyHint="search"
+        aria-describedby="search-privacy"
         role="combobox" aria-autocomplete="list" aria-expanded={open} aria-activedescendant={activeId}
         aria-controls={open ? 'spot-suggestions' : undefined} placeholder="店名・ジャンル・タグ" value={query}
         onFocus={() => setFocused(true)} onClick={() => setFocused(true)}
@@ -124,6 +125,9 @@ export default function SpotSearch({
         onSearch('')
         input.current?.focus()
       }}>✕</button>}
+      <small id="search-privacy" className={focused && !open ? 'search-privacy' : 'sr-only'}>
+        周辺検索では入力中の検索語と地図中心の概算位置をGeoapifyに送ります。#で始まるタグは端末内で検索します。
+      </small>
       {open && (
         <div className="suggestions" onMouseDown={(e) => e.preventDefault()}>
           <div className="suggestions__header">
@@ -132,6 +136,7 @@ export default function SpotSearch({
                 : items.length ? `5 km以内の候補 ${items.length}件`
                 : term.length < 2 ? '周辺検索は2文字から' : '5 km以内に候補がありません')}</span>
             {!localOnly && <SearchCredits />}
+            {!localOnly && <span>入力中の検索語と地図中心の概算位置をGeoapifyに送ります。</span>}
           </div>
           <ul key={query} id="spot-suggestions" role="listbox" aria-label="お店の検索候補">
             {items.map(({ place, meters }, index) => (

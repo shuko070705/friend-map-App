@@ -55,21 +55,46 @@ async function imageChecks(page) {
   })
 }
 
-export async function browserChecks(password) {
-  const browser=await chromium.launch({headless:true})
+export async function browserChecks(password, pinCheck) {
+  const browser=await chromium.launch({headless:true,executablePath:process.env.TOMO_CHROME_PATH})
   let context
   try {
     context=await browser.newContext({viewport:{width:375,height:760},serviceWorkers:'block'})
     let authCalls=0
     let loggedOut=false
+    let simulateLogoutFailure=false
+    let pinReads=0
+    let searchCompleted=false
+    const fixtureUser={id:randomUUID(),email:email('A'),role:'authenticated'}
+    let savedPassword=false
     let mode='none'
     async function handleRoute(route) {
       const request=route.request()
       const url=new URL(request.url())
       if (url.origin===local && ['GET','HEAD'].includes(request.method())) return route.continue()
+      if (url.origin===local && mode==='live' && request.method()==='POST' &&
+          !url.search && ['/api/places','/api/photo'].includes(url.pathname)) {
+        if (!request.headers().authorization) return route.abort()
+        if (pinCheck && request.headers()['x-photo-path']===pinCheck.path) pinReads++
+        const res=await route.fetch({maxRedirects:0,timeout:15000})
+        if (res.status()>=300 && res.status()<400) return route.abort()
+        if (url.pathname==='/api/places') {
+          searchCompleted=res.ok() && res.headers()['cache-control']?.includes('no-store') &&
+            (await res.json()).some(p=>/al['’]s breakfast/i.test(p.name))
+        }
+        return route.fulfill({response:res})
+      }
       if (url.origin!==staging) return route.abort()
       if (url.pathname.startsWith('/auth/v1/')) authCalls++
       if (mode==='failure' && url.pathname==='/auth/v1/token') return route.abort('failed')
+      if (mode==='reset' && url.pathname==='/auth/v1/recover') return route.fulfill({json:{}})
+      if (mode==='recovery' && url.pathname==='/auth/v1/user' && request.method()==='PUT') {
+        savedPassword=true
+        return route.fulfill({json:fixtureUser})
+      }
+      if (simulateLogoutFailure && url.pathname==='/auth/v1/logout') return route.fulfill({
+        status:400,json:{code:'unexpected_failure',message:'test failure'}
+      })
       if (mode==='signup' && url.pathname==='/auth/v1/signup') return route.fulfill({
         status:400,json:{code:'email_address_invalid',message:'Invalid example address'},
         headers:{'x-supabase-api-version':'2024-01-01','access-control-expose-headers':'x-supabase-api-version'}
@@ -101,7 +126,7 @@ export async function browserChecks(password) {
       else socket.close()
     })
     const page=await context.newPage()
-    page.setDefaultTimeout(10000)
+    page.setDefaultTimeout(16000)
     if (!password) await imageChecks(page)
     await page.goto(local,{waitUntil:'domcontentloaded'})
     const button=name=>page.getByRole('button',{name,exact:true})
@@ -141,6 +166,14 @@ export async function browserChecks(password) {
         await form.getByRole('alert').waitFor()
         check((await form.getByRole('alert').innerText()).includes('通信'),'generic credential error')
       })
+      await test('local.password.reset-request',async()=>{
+        mode='reset'
+        await button('パスワード未設定・お忘れの方').click()
+        await form.locator('[name=email]').fill(email('A'))
+        await submit()
+        await page.locator('main.gate [role=status]').filter({hasText:'パスワードを設定してください'}).waitFor()
+        await button('ログイン画面に戻る').click()
+      })
       await test('local.signup.confirmation-screen',async()=>{
         mode='pending'
         await button('新規登録').click()
@@ -151,13 +184,59 @@ export async function browserChecks(password) {
         await submit()
         await page.locator('main.gate [role=status]').filter({hasText:'登録を完了してください'}).waitFor()
       })
+      // Exercise the UI after a recovery redirect. No email, valid token, or Auth write.
+      await test('local.password.recovery-form',async()=>{
+        mode='recovery'
+        await page.addInitScript(({key,user})=>{
+          localStorage.setItem(key,JSON.stringify({user,access_token:crypto.randomUUID(),
+            refresh_token:crypto.randomUUID(),expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer'}))
+          history.replaceState(null,'','#type=recovery')
+        },{key:'sb-'+new URL(staging).hostname.split('.')[0]+'-auth-token',user:fixtureUser})
+        await page.reload({waitUntil:'domcontentloaded'})
+        const value=randomUUID()
+        await form.locator('[name=password]').fill(value)
+        await form.locator('[name=confirmation]').fill(value)
+        await submit()
+        await page.getByRole('status').filter({hasText:'保存しました'}).waitFor()
+        check(savedPassword,'password form not submitted')
+      })
       return
     }
     mode='live'
-    await form.locator('[name=email]').fill(email('A'))
+    await form.locator('[name=email]').fill(email(pinCheck?'B':'A'))
     await form.locator('[name=password]').fill(password)
     await submit()
     await page.getByRole('combobox').waitFor()
+    const cafe=page.locator('.pin-wrap[title="[STG-P2] Campus Cafe"]')
+    if (pinCheck) {
+      try {
+        await cafe.locator('.pin__photo img').waitFor()
+        check(pinReads===1,'missing or repeated pin read')
+        await pinCheck.narrow()
+        await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+        await cafe.locator('.pin__photo').waitFor({state:'detached'})
+        await cafe.locator('.pin__cover').waitFor()
+        check(await cafe.locator('.pin__photo').count()===0 && pinReads===1,'old pin remained')
+      } finally {
+        await button('マイページ').click()
+        await button('友達・設定').click()
+        await button('ログアウト').click()
+        await form.waitFor()
+        check(loggedOut,'pin session logout missing')
+      }
+      return
+    }
+    await test('browser.search-live',async()=>{
+      const query=page.getByRole('combobox')
+      await cafe.waitFor()
+      await query.focus()
+      await page.locator('#search-privacy').filter({hasText:'Geoapify'}).waitFor()
+      const finished=page.waitForResponse(r=>r.url()===local+'/api/places')
+      await query.fill("Al's Breakfast")
+      const response=await finished
+      check(response.ok() && searchCompleted,'external search result missing')
+      await page.getByRole('option').filter({hasText:/al['’]s breakfast/i}).first().waitFor()
+    })
     await test('browser.search-map-sheet',async()=>{
       await page.getByRole('combobox').fill('[STG-P2]')
       await page.getByRole('option').filter({hasText:'Campus Cafe'}).first().click()
@@ -175,6 +254,12 @@ export async function browserChecks(password) {
     await test('browser.logout-local',async()=>{
       const signOut=page.locator('.me').getByRole('button',{name:'ログアウト',exact:true})
       check(await signOut.count()===1,'logout button missing or ambiguous')
+      simulateLogoutFailure=true
+      try {
+        await signOut.click()
+        await page.getByRole('alert').filter({hasText:'ログアウトが完了していません'}).waitFor()
+        check(await signOut.isEnabled() && !loggedOut,'logout retry unavailable')
+      } finally { simulateLogoutFailure=false }
       await signOut.click()
       await form.waitFor()
       check(loggedOut,'missing successful logout')

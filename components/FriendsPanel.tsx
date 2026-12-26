@@ -63,6 +63,22 @@ export default function FriendsPanel({ onChanged, onProfile }: Props) {
   const [passwordOpen, setPasswordOpen] = useState(false)
   const myProfile = friends[me]
 
+  const signOut = async () => {
+    if (busy) return
+    setBusy(true)
+    setErr('')
+    setMsg('')
+    try {
+      const { error } = await supabase.auth.signOut({ scope: 'global' })
+      if (error) throw error
+      // 成功時は AuthGate の SIGNED_OUT 通知で画面を切り替える。
+    } catch {
+      setErr('ログアウトが完了していません。通信を確認して、もう一度ログアウトしてください。')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const act = async (fn: (() => PromiseLike<{ data?: unknown; error: { message: string } | null }>) | null, ok: string, request = false) => {
     if (busy) return false
     setBusy(true); setErr(''); setMsg('')
@@ -266,7 +282,7 @@ export default function FriendsPanel({ onChanged, onProfile }: Props) {
       {err && <p className="settings-notice gate__error" role="alert">{err}</p>}
       {msg && <p className="settings-notice hint" role="status">{msg}</p>}
       <div className="field">
-        <button className="gate__btn gate__btn--sub" onClick={() => supabase.auth.signOut()}>ログアウト</button>
+        <button type="button" className="gate__btn gate__btn--sub" disabled={busy} onClick={signOut}>ログアウト</button>
       </div>
     </>
   )

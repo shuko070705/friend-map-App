@@ -75,6 +75,15 @@ test('RPC failures and non-boolean responses fail closed',async()=>{
   }
   assert.equal(reads,0)
 })
+test('photo quota rejects before the privileged read and never caches the error',async()=>{
+  let reads=0
+  await withTransport(async()=>new Response(null,{status:429}),async()=>{
+    const res=await serve(request(),()=>{reads++;return fresh()})
+    assert.equal(res.status,429)
+    noCache(res)
+    assert.equal(reads,0)
+  })
+})
 test('malformed, oversized or unavailable upstream images never reach the client',async()=>{
   await withTransport(()=>Response.json(true),async()=>{
     for(const bad of [()=>new Response('not jpeg'),()=>new Response(null,{status:403}),

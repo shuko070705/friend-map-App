@@ -156,6 +156,7 @@ function Login() {
     <main className="gate">
       <h1 className="gate__title">ともマップ</h1>
       <p className="gate__lead">友達とおすすめを共有する地図</p>
+      <p className="hint">地図の表示範囲はOpenStreetMapに、周辺検索では入力中の検索語と地図中心のおおよその位置（現在地を含む場合があります）をGeoapifyに送ります。</p>
       {sent ? (
         <p className="gate__note" role="status">
           <b>{email.trim()}</b> に届くメールのリンクを開いて

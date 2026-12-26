@@ -415,7 +415,13 @@ button:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 
 /* 地図と一覧で共通の入力候補 */
 .browse__bar { position: relative; z-index: 1; }
-.browse:has(.suggestions) > :is(.filters, .area-search, .area-status, .toast) { visibility: hidden; }
+.search-privacy {
+  position: absolute; top: calc(100% + 6px); left: 12px; right: 12px;
+  padding: 8px 12px; border-radius: 12px; color: var(--sub); background: #fff;
+  font-size: 12px; line-height: 1.5; box-shadow: 0 4px 14px rgb(20 33 61 / .16);
+  pointer-events: none;
+}
+.browse:has(.suggestions, .search-privacy) > :is(.filters, .area-search, .area-status, .toast) { visibility: hidden; }
 .suggestions {
   position: absolute; top: calc(100% + 8px); left: 12px; right: 12px;
   display: flex; flex-direction: column; max-height: min(400px, 44dvh);

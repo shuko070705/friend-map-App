@@ -103,13 +103,17 @@ export function credentials() {
     check(prompt.status===0,'private prompt failed')
     input=prompt.stdout
   }
+  return parsePasswords(input)
+}
+export function parsePasswords(input) {
   const rows=input.replace(/\r?\n$/,'').split(/\r?\n/)
   check([1,5].includes(rows.length) && rows.every(Boolean), 'expected 1 or 5 non-empty lines')
   return Object.fromEntries(labels.map((l,i)=>[l,rows.length===1 ? rows[0] : rows[i]]))
 }
 function errorClass(error) {
   const code = error?.code
-  if (typeof code === 'string' && /^(?:[0-9A-Z]{5}|PGRST\d+|invalid_credentials|email_not_confirmed|email_address_invalid|over_email_send_rate_limit|signup_disabled|unexpected_failure|over_request_rate_limit|captcha_failed)$/.test(code)) return code
+  if (typeof code === 'string' && /^(?:[0-9A-Z]{5}|PGRST\d+|invalid_credentials|email_not_confirmed|email_address_invalid|over_email_send_rate_limit|signup_disabled|unexpected_failure|over_request_rate_limit|captcha_failed|user_banned|email_provider_disabled|request_timeout)$/.test(code)) return code
+  if (error?.name==='AuthRetryableFetchError' && !error.status) return 'network_error'
   if (typeof error?.status === 'number') return 'HTTP ' + error.status
   return 'SDK error'
 }
@@ -147,4 +151,19 @@ export async function anonymous() {
     await test('anon.read.'+table,()=>forbidden(db.from(table).select(col).limit(1),['42501']))
   }
   await test('anon.settings',()=>forbidden(db.rpc('network_settings'),['42501','PGRST202']))
+  await test('anon.search-quota',()=>forbidden(db.rpc('authorize_place_search',{p_reserve:false}),['42501']))
+}
+
+// Five reservations across five real accounts. No Geoapify calls or daily-limit exhaustion.
+export async function checkSearchQuota(users) {
+  const reserve=(u,spend)=>ok(u.db.rpc('authorize_place_search',{p_reserve:spend}))
+  await test('search.shared-second-limit',async()=>{
+    await new Promise(resolve=>setTimeout(resolve,1100))
+    const results=await Promise.all(labels.map(label=>reserve(users[label],true)))
+    check(results.filter(r=>r==='ok').length===4 && results.filter(r=>r==='limited').length===1,
+      'one-second window inconclusive')
+    check(await reserve(users.A,false)==='ok','cached request denied')
+    await new Promise(resolve=>setTimeout(resolve,1100))
+    check(await reserve(users.A,true)==='ok','limit did not reset')
+  })
 }

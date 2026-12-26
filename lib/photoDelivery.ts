@@ -30,6 +30,7 @@ export async function servePhoto(request: Request, base: string, publicKey: stri
       cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000),
     })
     if (decision.status === 401) return fail(401)
+    if (decision.status === 429) return fail(429)
     if (!decision.ok) return fail(decision.status === 403 ? 404 : 503)
     if (await decision.json() !== true) return fail(404)
     const image = await read(bucket, path)
