@@ -174,7 +174,11 @@ async function test() {
     await upload('photos',path(510+index),a)
     await save({...visibility,path:path(510+index),text:'p'+index})
   }
-  const created=await save({sid:null,data:place})
+  // 手動登録も外部IDなしで既存RPCを通し、本人限定の投稿に写真と分類を保存する。
+  await upload('photos',path(516),a)
+  const created=await one(foodSQL,[...args({sid:null,data:place,path:path(516)}),['Japanese'],['Healthy']])
+  assert.deepEqual((await db.query('select name,lat,lng from spots where id=$1',[created.spot_id])).rows,
+    [{name:place.name,lat:place.lat,lng:place.lng}])
   const seen = async q => (await db.query(q)).rows.map(row=>row.val).sort()
   const checkView=async (who,expected,avatar)=>{
     await as(who)
@@ -188,6 +192,9 @@ async function test() {
     assert.equal(await one('select count(*)::int from post_companions'),expected.reduce((n,i)=>n+(audiences[i].mates?.length??0),0))
     assert.equal(await one('select count(*)::int from post_audiences'), who===a?7:0)
     assert.equal(await one('select count(*)::int from spots where id=$1',[created.spot_id]), +(who===a))
+    assert.deepEqual((await db.query('select cuisines,food_tags from posts where id=$1',[created.post_id])).rows,
+      who===a ? [{cuisines:['Japanese'],food_tags:['Healthy']}] : [])
+    assert.equal(await one("select can_read_photo('photos',$1)",[path(516)]),who===a)
     assert.equal(await one("select count(*)::int from posts where comment='missing'"), +(who===a))
     assert.equal(await one("select count(*)::int from posts where comment='old'"), +expected.includes(2))
     await op('object.sign')
@@ -273,7 +280,7 @@ async function test() {
       {groups:[second],mates:[c]},{mates:[null]},{path:b+'/'+id(519)+'.jpg'},{path:path(555)},{path:path(510)}]) {
     await denied(saveSQL,args(change))
   }
-  for (const change of [{lat:91},{lng:-181},{budget:3},{genre:'x'},{name:'  '},{scene:'drink'},{lat:null},{lng:'45'}]) {
+  for (const change of [{lat:91},{lng:-181},{budget:3},{genre:'x'},{name:'  '},{name:'店'.repeat(151)},{scene:'drink'},{lat:null},{lng:'45'}]) {
     await denied(saveSQL,args({sid:null,data:{...place,...change}}))
   }
   await db.query(`insert into wants(spot_id,user_id,status) values($1,$2,'want')

@@ -14,7 +14,7 @@ import BottomNav, { type Tab } from '@/components/BottomNav'
 import PostForm, { type PostTarget } from '@/components/PostForm'
 import { usePlaceSearch } from '@/lib/usePlaceSearch'
 import { searchTerm } from '@/lib/placeQuery'
-import { distanceLabel, matchesSearch, type Place } from '@/lib/places'
+import { distanceLabel, matchesSearch, validSpotPosition, type LatLng, type Place } from '@/lib/places'
 import MyPage from '@/components/MyPage'
 import FriendActivity from '@/components/FriendActivity'
 
@@ -33,6 +33,7 @@ function Home() {
   const { me, reload } = useGroup()
   const [tab, setTab] = useState<Tab>('map')
   const [target, setTarget] = useState<PostTarget | null>(null)
+  const [manual, setManual] = useState<LatLng | null>(null)
   const places = usePlaceSearch()
   const [deleting, setDeleting] = useState(false)
   const [filter, setFilter] = useState<FilterKey>('all')
@@ -87,9 +88,18 @@ function Home() {
     places.select(place)
   }
 
+  const placeManualPin = (point: LatLng) => {
+    if (deleting || target || activity || !validSpotPosition(point)) return
+    places.clear()
+    setList(false)
+    setActiveId(null)
+    setManual({ lat: point.lat, lng: point.lng })
+  }
+
   const startPost = () => {
     if (deleting) return
-    if (tab === 'map' && active) setTarget({ spot: active })
+    if (manual) setTarget({ manual: true, place: { ...manual, name: searchTerm(query).startsWith('#') ? '' : query.trim() } })
+    else if (tab === 'map' && active) setTarget({ spot: active })
     else if (places.selected) setTarget({ place: places.selected })
     else findPlaces()
   }
@@ -100,6 +110,7 @@ function Home() {
   }
 
   const openFromPin = (spot: Spot) => {
+    setManual(null)
     if (places.results?.pending) places.clear()
     else places.select(null)
     setActivity(null)
@@ -161,6 +172,7 @@ function Home() {
   // 編集・削除後も開拓者や写真を再計算し、最後の投稿が消えたらシートを閉じる
   const afterPost = async (spotId: string, cleaned: boolean) => {
     const request = ++spotRequest.current
+    setManual(null)
     places.clear()
     try {
       const next = await fetchSpots()
@@ -217,11 +229,22 @@ function Home() {
         <>
           <div className={list ? 'map-layer--hidden' : undefined}>
             <MapView spots={visible} activeId={activeId} onSelect={openFromPin} onBackgroundTap={closeSelection}
+              manual={manual} onManual={placeManualPin}
               center={places.center} onCenter={places.setCenter} results={places.results} selected={places.selected} onPlace={openPlace}
               onLocate={places.clear} />
           </div>
-          <SpotBrowser
+          {manual ? (
+            <section className="sheet place-preview manual-preview" aria-label="お店の位置を確認">
+              <div>
+                <h2>お店の位置を確認</h2>
+                <p>地図をタップして位置を修正できます</p>
+              </div>
+              <button type="button" className="sheet__post" aria-haspopup="dialog" onClick={startPost}>この場所にお店を追加</button>
+              <button type="button" className="link" onClick={() => setManual(null)}>キャンセル</button>
+            </section>
+          ) : <SpotBrowser
             query={query}
+            onManual={placeManualPin}
             center={places.center}
             onSuggestion={(item, origin) => {
               setQuery(item.name)
@@ -249,9 +272,9 @@ function Home() {
             spots={visible}
             onSelect={openFromPin}
             emptyMessage={emptyMessage}
-          />
+          />}
           {error && <p className="toast toast--error" role="alert">{error}</p>}
-          {!list && !active && !places.selected && !places.results?.places.length && (
+          {!manual && !list && !active && !places.selected && !places.results?.places.length && (
             <button type="button" className="feed-open" onClick={() => openActivity()} aria-haspopup="dialog">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <rect x="3" y="4" width="18" height="16" rx="3" />
@@ -289,12 +312,13 @@ function Home() {
       ) : (
         <MyPage spots={spots} loaded={loaded} error={error} onSelect={openFromPin} onChanged={refresh} onActivity={openActivity} />
       )}
-      {target && <PostForm spots={spots} target={target} onCancel={() => setTarget(null)} onPosted={afterPost} />}
+      {target && <PostForm spots={spots} target={target} onCancel={() => { setTarget(null); setManual(null) }} onPosted={afterPost} />}
       {activity && (
         <FriendActivity friendId={activity.friendId} spots={spots} loaded={loaded} error={error}
           onSelect={openFromPin} onRefresh={refresh} onClose={() => setActivity(null)} />
       )}
-      <BottomNav tab={tab} selected={!!active || !!places.selected} onPost={startPost} onChange={(next) => {
+      <BottomNav tab={tab} selected={!!manual || !!active || !!places.selected} onPost={startPost} onChange={(next) => {
+        setManual(null)
         if (next === 'me') { setActiveId(null); places.clear() }
         if (next === 'map') setList(false)
         setTab(next)

@@ -18,6 +18,15 @@ export function SearchCredits() {
 
 type Remote = { term: string; origin: LatLng; places: Place[]; error?: string }
 
+export function ManualOffer({ onClick }: { onClick: () => void }) {
+  return (
+    <div className="manual-offer">
+      <span>お店が見つかりませんか？</span>
+      <button type="button" className="link" onClick={onClick}>マップから手動で追加する</button>
+    </div>
+  )
+}
+
 export type SpotSearchProps = {
   query: string
   spots: Spot[]
@@ -25,11 +34,12 @@ export type SpotSearchProps = {
   center: LatLng | null
   onSearch: (query: string) => void
   onFind: () => void
+  onManual: (point: LatLng) => void
   onSuggestion: (item: Spot | Place, origin: LatLng) => void
 }
 
 export default function SpotSearch({
-  query, spots, food, center, onSearch, onFind, onSuggestion, pending, label, onlyPosted,
+  query, spots, food, center, onSearch, onFind, onSuggestion, pending, label, onlyPosted, onManual,
 }: SpotSearchProps & { pending?: boolean; label: string; onlyPosted: boolean }) {
   const input = useRef<HTMLInputElement>(null)
   const [focused, setFocused] = useState(false)
@@ -130,6 +140,7 @@ export default function SpotSearch({
       }}>✕</button>}
       <small id="search-privacy" className={focused && !open ? 'search-privacy' : 'sr-only'}>
         周辺検索では入力中の検索語と地図中心の概算位置をGeoapifyに送ります。#で始まるタグは端末内で検索します。
+        地図を長押し（PCは右クリック）するとお店を追加できます。
       </small>
       {open && (
         <div className="suggestions" onMouseDown={(e) => e.preventDefault()}>
@@ -156,6 +167,7 @@ export default function SpotSearch({
               </li>
             ))}
           </ul>
+          {current && !current.error && !items.length && <ManualOffer onClick={() => onManual(current.origin)} />}
           {!term.startsWith('#') && <button type="submit" className="suggestions__find" disabled={!center || pending}>
             {onlyPosted ? label : 'このキーワードで周辺を検索'}
           </button>}

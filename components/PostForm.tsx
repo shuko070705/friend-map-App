@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { readPostSettings, savePost, type Audience } from '@/lib/data'
 import { useAccountQuery, useGroup } from '@/lib/profiles'
 import Avatar from './Avatar'
-import { findSpotCandidate, type Place } from '@/lib/places'
+import { distanceLabel, findSpotCandidates, validSpotName, validSpotPosition, type Place } from '@/lib/places'
 import PostPhoto from './PostPhoto'
 import { FoodChoices } from './FilterBar'
 import type { FoodFilters } from '@/lib/food'
@@ -21,7 +21,7 @@ const BUDGETS = [10, 20, 30, 50]
 
 const sceneFor = (g: Genre): Scene => g === 'cafe' || g === 'sweets' ? 'cafe' : g === 'izakaya' ? 'drink' : 'lunch'
 
-export type PostTarget = { spot: Spot; post?: Post } | { place: Place }
+export type PostTarget = { spot: Spot; post?: Post } | { place: Place; manual?: boolean }
 
 type Props = {
   spots: Spot[]
@@ -47,8 +47,10 @@ export default function PostForm({ spots, target, onCancel, onPosted }: Props) {
   }
   recipients.delete(me)
   const mates = Object.values(friends).filter((f) => recipients.has(f.id))
-  const place: Place = 'spot' in target ? target.spot : target.place
-  const [choice, setChoice] = useState<'existing' | 'new' | null>(null)
+  const manual = 'place' in target && !!target.manual
+  const [name, setName] = useState('place' in target ? target.place.name : '')
+  const place: Place = 'spot' in target ? target.spot : { ...target.place, name: name.trim() }
+  const [choice, setChoice] = useState<string | null>(null)
   const [clearPhoto, setClearPhoto] = useState(false)
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState('')
@@ -79,15 +81,16 @@ export default function PostForm({ spots, target, onCancel, onPosted }: Props) {
     return () => URL.revokeObjectURL(url)
   }, [file])
 
-  const candidate = 'place' in target ? findSpotCandidate(spots, place) : undefined
-  const existing = 'spot' in target ? target.spot : choice === 'existing' ? candidate : undefined
-  const needsChoice = candidate && !choice
+  const valid = !manual || (validSpotName(name) && validSpotPosition(place))
+  const candidates = 'place' in target && valid ? findSpotCandidates(spots, place, manual) : []
+  const existing = 'spot' in target ? target.spot : candidates.find(s => s.id === choice)
+  const needsChoice = !existing && choice !== 'new' && (candidates.length > 0 || !!choice)
   const currentPhoto = !clearPhoto && post?.photoPath
 
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
   const included = companions.filter((id) => recipients.has(id))
   const configured = friends[me]?.avatar_path !== undefined
-  const ready = configured && settings.data && friendIds && !profileError && !needsChoice && (!!existing || (!!genre && budget !== null))
+  const ready = valid && configured && settings.data && friendIds && !profileError && !needsChoice && (!!existing || (!!genre && budget !== null))
 
   const submit = async () => {
     if (!ready || !audience || busy) return
@@ -112,18 +115,31 @@ export default function PostForm({ spots, target, onCancel, onPosted }: Props) {
     <dialog ref={dialog} className="post composer" aria-labelledby="post-title"
       onCancel={(event) => { event.preventDefault(); if (!busy) onCancel() }}>
       <header className="composer__bar">
-        <h1 className="post__title" id="post-title"><small>{post ? '投稿を編集' : 'ここに投稿'}</small>{place.name}</h1>
+        <h1 className="post__title" id="post-title"><small>{post ? '投稿を編集' : 'ここに投稿'}</small>{manual ? '地図からお店を追加' : place.name}</h1>
         <button type="button" className="link" disabled={busy} onClick={onCancel}>キャンセル</button>
       </header>
       {place.address && <p className="hint">{place.address}</p>}
-
-      {candidate && (
+      {manual && (
         <div className="field">
-          <h2>近くに同じ名前の店があります</h2>
-          <p className="hint">{GENRE_EMOJI[candidate.genre]} {candidate.name} ・ 予算 〜${candidate.budgetMax} ・ 投稿{candidate.posts.length}件</p>
+          <label htmlFor="manual-name">店名（必須）</label>
+          <input id="manual-name" className="memo" value={name} required maxLength={150} disabled={busy}
+            placeholder="お店の名前を入力" onChange={e => { setName(e.target.value); setChoice(null) }} />
+          <p className="hint">選択位置　{place.lat.toFixed(6)}, {place.lng.toFixed(6)}</p>
+          {name && !validSpotName(name) && <p className="gate__error" role="alert">店名を空白以外の文字で150文字以内で入力してください。</p>}
+        </div>
+      )}
+
+      {(candidates.length > 0 || needsChoice) && (
+        <div className="field">
+          <h2>{candidates.length ? '近くのこのお店ですか？' : '選んだお店を確認できません'}</h2>
           <div className="chips">
-            <button className="chip" aria-pressed={choice === 'existing'} onClick={() => setChoice('existing')}>同じ店に投稿</button>
-            <button className="chip" aria-pressed={choice === 'new'} onClick={() => setChoice('new')}>別の店として登録</button>
+            {candidates.map(s => (
+              <button type="button" key={s.id} className="chip spot-choice" disabled={busy}
+                aria-pressed={choice === s.id} onClick={() => setChoice(s.id)}>
+                {GENRE_EMOJI[s.genre]} {s.name}（{distanceLabel(place, s)}・〜${s.budgetMax}・投稿{s.posts.length}件）に投稿
+              </button>
+            ))}
+            <button type="button" className="chip" disabled={busy} aria-pressed={choice === 'new'} onClick={() => setChoice('new')}>別の店として登録</button>
           </div>
         </div>
       )}
@@ -193,6 +209,7 @@ export default function PostForm({ spots, target, onCancel, onPosted }: Props) {
                   </button>
                 ))}
               </div>
+              {manual && genre && <p className="hint">利用シーン　{{ lunch: 'ランチ', drink: '飲み・2次会', cafe: 'カフェ' }[sceneFor(genre)]}</p>}
               <h2>1人あたりの予算</h2>
               <div className="chips">
                 {BUDGETS.map((b) => (

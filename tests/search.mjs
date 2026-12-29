@@ -8,11 +8,31 @@ import { PGlite } from '@electric-sql/pglite'
 registerHooks({ resolve(id, ctx, next) {
   return next(['./placeQuery', './geo', './food'].includes(id) ? id + '.ts' : id, ctx)
 } })
-const { matchesSearch, suggestPlaces, closestPlaces, nearCampus } = await import('../lib/places.ts')
+const { matchesSearch, suggestPlaces, closestPlaces, nearCampus, findSpotCandidates,
+  validSpotName, validSpotPosition } = await import('../lib/places.ts')
 const { servePlaces } = await import('../lib/placeSearchServer.ts')
 const tokyo = { lat: 35.65948, lng: 139.70054 }
 const campus = { lat: 44.976, lng: -93.235 }
 const local = { ...campus, name: 'Insomnia Cookies' }
+
+test('manual spots require a valid name and map coordinates', () => {
+  assert.ok(validSpotName('店'.repeat(150)))
+  for (const name of ['', '　 ', '店'.repeat(151), '一\n二']) assert.ok(!validSpotName(name))
+  assert.ok(validSpotPosition({ lat: -90, lng: 180 }))
+  for (const coords of [{ lat: 91 }, { lat: NaN }, { lng: -181 }, { lng: Infinity }]) {
+    assert.ok(!validSpotPosition({ ...tokyo, ...coords }))
+  }
+})
+
+test('manual candidates include only nearby visible branches, exact and similar names', () => {
+  const exact = { ...local, name: 'Ｉｎｓｏｍｎｉａ　Cookies', posts: [{}] }
+  const similar = { ...exact, name: 'Insomnia Cokies', lat: campus.lat + 0.0002 }
+  const others = [similar, { ...exact, lat: campus.lat + 0.001 }, { ...exact, posts: [] },
+    { ...exact, name: 'Another bakery' }, exact]
+  assert.deepEqual(findSpotCandidates(others, local, true), [exact, similar])
+  assert.deepEqual(findSpotCandidates(others, local), [exact])
+  assert.deepEqual(findSpotCandidates(others, { ...local, name: ' ' }, true), [])
+})
 
 test('case, width, kana, punctuation, typos and existing tags', () => {
   for (const q of ['INSOMNIA', 'Ｉｎｓｏｍｎｉａ', 'insomnia cokies']) assert.ok(matchesSearch(local, q))

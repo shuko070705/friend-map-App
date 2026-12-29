@@ -84,8 +84,9 @@ export function searchBounds(center: LatLng, radius: number) {
   }
 }
 
+const SAME_SPOT_METERS = 40
 function samePlace(a: Place, b: Place) {
-  return distanceM(a, b) <= 40 && compact(a.name) === compact(b.name)
+  return distanceM(a, b) <= SAME_SPOT_METERS && compact(a.name) === compact(b.name)
 }
 
 export function closestPlaces(places: Place[], origin: LatLng, radius: number) {
@@ -98,11 +99,25 @@ export function closestPlaces(places: Place[], origin: LatLng, radius: number) {
     .map(({ place }) => place)
 }
 
-// 隣の店をまとめないよう、同名で近い店だけを候補にする。最終判断は投稿者に任せる。
-export function findSpotCandidate(spots: Spot[], place: Place) {
+export function validSpotPosition({ lat, lng }: LatLng) {
+  return Number.isFinite(lat) && Math.abs(lat) <= 90 && Number.isFinite(lng) && Math.abs(lng) <= 180
+}
+
+export function validSpotName(value: string) {
+  return !!value.trim() && [...value].length <= 150 && !/\p{Cc}/u.test(value)
+}
+
+// 閲覧可能な投稿のある店舗のみ。手入力の場合は表記ゆれも候補にし、統合はしない。
+export function findSpotCandidates(spots: Spot[], place: Place, manual = false) {
+  const key = compact(place.name)
+  if (!key) return []
   return spots
-    .filter((s) => compact(place.name) && samePlace(s, place))
-    .sort((a, b) => distanceM(a, place) - distanceM(b, place))[0]
+    .filter(s => {
+      if (!s.posts.length || distanceM(s, place) > SAME_SPOT_METERS) return false
+      const name = compact(s.name)
+      return key === name || (manual && (fuzzy(key, name) || fuzzy(name, key)))
+    })
+    .sort((a, b) => distanceM(a, place) - distanceM(b, place))
 }
 
 function genreFrom(kind?: string): Genre | undefined {

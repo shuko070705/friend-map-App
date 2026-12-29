@@ -7,7 +7,7 @@ import type { FoodFilters } from '@/lib/food'
 import { GENRE_EMOJI, type FilterKey, type Spot } from '@/lib/types'
 import FilterBar from './FilterBar'
 import GooglePlaceSearch from './GooglePlaceSearch'
-import SpotSearch, { SearchCredits, type SpotSearchProps } from './SpotSearch'
+import SpotSearch, { ManualOffer, SearchCredits, type SpotSearchProps } from './SpotSearch'
 
 type Props = SpotSearchProps & {
   results: PlaceResults | null
@@ -25,7 +25,7 @@ type Props = SpotSearchProps & {
 
 export default function SpotBrowser({
   query, onSearch, onFind, center, onSuggestion, results, onPlace, choosing, list, onList,
-  filter, onFilter, food, onFood, spots, onSelect, emptyMessage, onClear,
+  filter, onFilter, food, onFood, spots, onSelect, emptyMessage, onClear, onManual,
 }: Props) {
   const friendOf = useFriend()
   const latest = (spot: Spot) => spot.posts[spot.posts.length - 1].postedAt
@@ -46,16 +46,18 @@ export default function SpotBrowser({
     </li>
   ))
   const range = results ? `半径${formatMeters(results.radius)}` : ''
+  const offer = results && !results.pending && !results.error && !results.places.length &&
+    <ManualOffer onClick={() => onManual(center ?? results.origin)} />
   const status = results && (results.error || (results.pending
     ? results.expanded ? `${range}に広げて検索中…` : '探しています…'
-    : !results.places.length ? `${range}以内に候補がありません。地図を動かすか、店名を変えてください。`
+    : !results.places.length ? `${range}以内に候補がありません。`
     : `${results.expanded ? range + 'に拡大' : '番号のピンを選択'} ・ 候補${results.places.length}件`))
 
   return (
     <section className={list ? 'browse browse--list' : 'browse'} aria-label="スポットを探す">
       <div className="browse__bar">
         <SpotSearch query={query} onSearch={onSearch} onFind={onFind} spots={spots} onlyPosted={onlyPosted} food={food}
-          center={center} onSuggestion={onSuggestion} pending={results?.pending} label={searchLabel} />
+          center={center} onSuggestion={onSuggestion} onManual={onManual} pending={results?.pending} label={searchLabel} />
         <button type="button" className="browse__toggle" onClick={() => onList(!list)}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             {list ? <path d="M3 6 9 3l6 3 6-3v15l-6 3-6-3-6 3z M9 3v15m6-12v15" />
@@ -76,6 +78,7 @@ export default function SpotBrowser({
       )}
       {!!candidates?.length && <SearchCredits />}
       {choosing && status && !list && <p className="area-status" role="status">{status}</p>}
+      {choosing && !list && offer}
       {choosing && !list && !!candidates?.length && (
         <ul className="place-strip" aria-label="検索地点に近い順のお店">{candidates}</ul>
       )}
@@ -88,6 +91,7 @@ export default function SpotBrowser({
                 <small>{results.expanded ? `${range}に拡大・近い順` : '検索地点から近い順'}</small>
               </div>
               {!results.places.length && <p className="hint" role="status">{status}</p>}
+              {offer}
               <ul className="area-results">{candidates}</ul>
             </>
           )}

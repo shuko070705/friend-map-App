@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { CircleMarker, MapContainer, Marker, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet'
 import L from 'leaflet'
@@ -98,17 +98,80 @@ function FlyToActive({ spot }: { spot: LatLng | null }) {
   return null
 }
 
-function MapEvents({ onTap, initial, onCenter, onLocation, results }: {
+const manualIcon = L.divIcon({ className: 'manual-pin', html: '＋', iconSize: [36, 36], iconAnchor: [18, 41] })
+
+function MapEvents({ onTap, initial, onCenter, onLocation, results, manual, onManual }: {
   initial: boolean
   onLocation: (point: L.LatLngTuple) => void
   onTap: () => void
+  manual: LatLng | null
+  onManual: (point: LatLng) => void
   onCenter: (point: LatLng) => void
   results: PlaceResults | null
 }) {
   const map = useMapEvents({
-    click: onTap,
+    click: e => manual ? onManual(e.latlng.wrap()) : onTap(),
     moveend: ({ target }) => onCenter(target.getCenter().wrap()),
   })
+  const placePin = useEffectEvent(onManual)
+  useEffect(() => {
+    const el = map.getContainer()
+    const controller = new AbortController()
+    const { signal } = controller
+    let timer: number | undefined
+    let moving = false
+    let touching = false
+    let held = false
+    let start: Touch | undefined
+    const background = (target: EventTarget | null) => target instanceof Element &&
+      !target.closest('.leaflet-interactive, .leaflet-control, button, a')
+    const cancel = () => { window.clearTimeout(timer); start = undefined }
+    const move = () => { moving = true; cancel() }
+    const stop = () => { moving = false }
+    const begin = (event: TouchEvent) => {
+      cancel()
+      touching = true
+      held = false
+      if (moving || event.touches.length !== 1 || !background(event.target)) return
+      const touch = event.touches[0]
+      start = touch
+      const bounds = el.getBoundingClientRect()
+      const point = map.containerPointToLatLng([touch.clientX - bounds.left, touch.clientY - bounds.top])
+      timer = window.setTimeout(() => { held = true; placePin(point.wrap()) }, 900)
+    }
+    const drift = (event: TouchEvent) => {
+      const t = event.touches[0]
+      if (start && (event.touches.length !== 1 || Math.hypot(t.clientX - start.clientX, t.clientY - start.clientY) > 8)) cancel()
+    }
+    const end = (event: TouchEvent) => {
+      // 仮ピンの表示後、指を離したときの合成クリックで位置が変わるのを防ぐ。
+      if (held && event.cancelable) event.preventDefault()
+      held = false
+      touching = event.touches.length > 0
+      cancel()
+    }
+    const rightClick = ({ originalEvent: event, latlng }: L.LeafletMouseEvent) => {
+      if (moving || touching || event.button !== 2 || !background(event.target)) return
+      if ('pointerType' in event && event.pointerType === 'touch') return
+      placePin(latlng.wrap())
+    }
+    el.addEventListener('touchstart', begin, { passive: true, signal })
+    el.addEventListener('touchmove', drift, { passive: true, signal })
+    el.addEventListener('touchend', end, { passive: false, signal })
+    el.addEventListener('touchcancel', end, { signal })
+    el.addEventListener('wheel', cancel, { passive: true, signal })
+    document.addEventListener('visibilitychange', cancel, { signal })
+    map.on('movestart zoomstart', move).on('moveend', stop).on('contextmenu', rightClick)
+    return () => {
+      cancel()
+      controller.abort()
+      map.off('movestart zoomstart', move).off('moveend', stop).off('contextmenu', rightClick)
+    }
+  }, [map])
+
+  useEffect(() => {
+    if (manual) map.panInside(manual, { paddingTopLeft: [24, 44], paddingBottomRight: [24, 165] })
+  }, [map, manual])
   // 初回だけ、すでに許可された現在地を使用。地図操作後に遅れて届いた位置は無視する。
   useEffect(() => {
     if (!initial) return
@@ -205,6 +268,8 @@ function LocateButton({ onFound }: { onFound: (point: L.LatLngTuple) => void }) 
 
 type Props = {
   spots: Spot[]
+  manual: LatLng | null
+  onManual: (point: LatLng) => void
   center: LatLng | null
   onCenter: (point: LatLng) => void
   results: PlaceResults | null
@@ -216,18 +281,20 @@ type Props = {
   onBackgroundTap: () => void
 }
 
-export default function MapView({ spots, activeId, onSelect, onBackgroundTap, center, onCenter, results, selected, onPlace, onLocate }: Props) {
+export default function MapView({ spots, activeId, onSelect, onBackgroundTap, center, onCenter, results, selected, onPlace, onLocate, manual, onManual }: Props) {
   const active = spots.find((s) => s.id === activeId) ?? null
   const map = useRef<L.Map>(null)
   const [location, setLocation] = useState<L.LatLngTuple | null>(null)
   return (
     <>
-      <MapContainer ref={map} center={center ?? CAMPUS_CENTER} zoom={16} zoomControl={false} className="map">
+      <MapContainer ref={map} center={center ?? CAMPUS_CENTER} zoom={16} zoomControl={false} tapHold={false} className="map">
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
-        <MapEvents onTap={onBackgroundTap} initial={!center} onCenter={onCenter} onLocation={setLocation} results={results} />
+        <MapEvents onTap={onBackgroundTap} initial={!center && !manual} onCenter={onCenter} onLocation={setLocation}
+          results={results} manual={manual} onManual={onManual} />
+        {manual && <Marker position={manual} icon={manualIcon} interactive={false} keyboard={false} zIndexOffset={3000} />}
         <FlyToActive spot={selected ?? active} />
         {location && (
           <CircleMarker center={location} radius={8} pathOptions={{ color: '#fff', weight: 3, fillColor: '#2f5bff', fillOpacity: 1 }}>
@@ -237,13 +304,13 @@ export default function MapView({ spots, activeId, onSelect, onBackgroundTap, ce
         {/* 現在地を確認中の仮の地図では、写真の取得を始めない。 */}
         {spots.map((s) => (
           <PinMarker key={s.id} spot={s} active={s.id === activeId}
-            photoPath={center ? s.photoPath : undefined} onSelect={onSelect} />
+            photoPath={center ? s.photoPath : undefined} onSelect={manual ? onManual : onSelect} />
         ))}
         {results?.places.map((place, i) => (
           <PlacePin key={i} place={place} number={i + 1} selected={place === selected} onPlace={onPlace} />
         ))}
       </MapContainer>
-      {!active && !selected && <LocateButton onFound={(point) => {
+      {!active && !selected && !manual && <LocateButton onFound={(point) => {
         onLocate()
         setLocation(point)
         map.current?.setView(point, Math.max(map.current.getZoom(), 16), { animate: false })
