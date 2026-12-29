@@ -25,7 +25,7 @@ function PinPhoto({ path }: { path: string }) {
     const { signal } = controller
     let url: string | undefined
     const load = async () => {
-      const { data, error } = await downloadPhoto(supabase, 'photos', path, signal)
+      const { data, error } = await downloadPhoto(supabase, 'photos', path, signal, 'thumb')
       if (signal.aborted || error || !data) return
       const image = new Image()
       image.alt = ''

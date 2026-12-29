@@ -45,37 +45,42 @@ const readProfiles = async () => {
 }
 const readFriends = () => supabase.from('friendships').select('friend_id').returns<{ friend_id: string }[]>()
 
+// 表示された人だけ取得し、同じ人のピン・コメント・ナビで1つのURLを共有する。
+function withAvatar(profile: Friend) {
+  const path = profile.avatar_path
+  let controller: AbortController | undefined
+  let request: Promise<string | undefined> | undefined
+  let url: string | undefined
+  const loadAvatar = path ? () => {
+    if (request) return request
+    controller = new AbortController()
+    const { signal } = controller
+    request = downloadPhoto(supabase, 'profile-photos', path, signal, 'thumb').then(({ data }) => {
+      if (signal.aborted || !data) return
+      url = URL.createObjectURL(data)
+      return url
+    }).catch(() => undefined)
+    return request
+  } : undefined
+  const release = () => {
+    controller?.abort()
+    if (url) URL.revokeObjectURL(url)
+    request = undefined
+    url = undefined
+  }
+  return { ...profile, loadAvatar, release }
+}
+
 function Account({ me, children }: { me: string; children: React.ReactNode }) {
   const { data, error, reload: reloadProfiles } = useAccountQuery(readProfiles)
   const friendships = useAccountQuery(readFriends)
   const friendIds = useMemo(() => friendships.data
     ? new Set(friendships.data.map((row) => row.friend_id).filter((id) => id !== me))
     : null, [friendships.data, me])
-  // 同じ人が複数のピンに出ても写真は一度だけ取得する。再読込・ログアウト時に破棄する。
-  const [photos, setPhotos] = useState<Record<string, string>>({})
-  useEffect(() => {
-    const controller = new AbortController()
-    const { signal } = controller
-    const urls: string[] = []
-    setPhotos({})
-    for (const profile of data ?? []) {
-      const path = profile.avatar_path
-      if (!path) continue
-      downloadPhoto(supabase, 'profile-photos', path, signal).then(({ data: blob, error }) => {
-        if (signal.aborted || error || !blob) return
-        const url = URL.createObjectURL(blob)
-        urls.push(url)
-        setPhotos((prev) => ({ ...prev, [path]: url }))
-      }).catch(() => { /* 取得できないときは元の絵文字を使う */ })
-    }
-    return () => {
-      controller.abort()
-      urls.forEach((url) => URL.revokeObjectURL(url))
-    }
-  }, [data])
-  const friends = useMemo(() => Object.fromEntries((data ?? []).map((p) => [
-    p.id, { ...p, avatarUrl: p.avatar_path ? photos[p.avatar_path] : undefined },
-  ])), [data, photos])
+  const friends = useMemo(() => Object.fromEntries((data ?? []).map(p => [p.id, withAvatar(p)])), [data])
+  useEffect(() => () => {
+    for (const friend of Object.values(friends)) friend.release()
+  }, [friends])
   const profileError = error || (data && !friends[me] ? '自分のプロフィールが見つかりません。' : '')
   const reload = async () => { await Promise.all([reloadProfiles(), friendships.reload()]) }
 

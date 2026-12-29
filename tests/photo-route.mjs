@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { randomUUID } from 'node:crypto'
+import sharp from 'sharp'
 import { servePhoto } from '../lib/photoDelivery.ts'
 import { downloadPhoto } from '../lib/image.ts'
 
@@ -15,6 +16,11 @@ const request=(user=actor,bucket='photos',name=path,method='POST')=>new Request(
 })
 function serve(req,read) {
   return servePhoto(req,base,'unused',read)
+}
+function thumb(bucket='photos',user=actor) {
+  const req=request(user,bucket)
+  req.headers.set('X-Photo-Size','thumb')
+  return req
 }
 function fresh() {
   return new Response(photo,{headers:{'Content-Type':'image/jpeg','Cache-Control':'public','ETag':'upstream'}})
@@ -104,6 +110,80 @@ test('5 MiB is delivered as a stream without upstream cache headers',async()=>{
     assert.equal(res.body,source.body)
     noCache(res)
     assert.equal((await res.arrayBuffer()).byteLength,5242880)
+  })
+})
+
+test('thumbnails retain the live session, visibility and read quota checks',async()=>{
+  let reads=0, calls=0
+  const invalid=thumb()
+  invalid.headers.set('X-Photo-Size','4096')
+  const decisions=[new Response(null,{status:401}),Response.json(false),new Response(null,{status:429})]
+  await withTransport(async()=>decisions[calls++],async()=>{
+    for(const [req,status] of [[invalid,400],[thumb('photos',null),401],[thumb(),401],
+      [thumb('profile-photos'),404],[thumb(),429]]) {
+      const res=await serve(req,()=>{reads++;return fresh()})
+      assert.equal(res.status,status)
+      noCache(res)
+    }
+  })
+  assert.equal(reads,0)
+  assert.equal(calls,3)
+})
+
+test('fixed size private JPEGs leave original card photos intact',async()=>{
+  const source=await sharp({create:{width:1280,height:960,channels:3,background:'#abcdab'}})
+    .withExif({IFD0:{Artist:'test'}}).jpeg().toBuffer()
+  let reads=0, calls=0
+  await withTransport(async()=>{calls++;return Response.json(true)},async()=>{
+    for(const [req,width] of [[thumb(),160],[thumb('profile-photos'),208],[request(),1280]]) {
+      const res=await serve(req,()=>{
+        reads++
+        return new Response(source,{headers:{'content-type':'image/jpeg'}})
+      })
+      noCache(res)
+      assert.equal(res.status,200)
+      const out=Buffer.from(await res.arrayBuffer())
+      const meta=await sharp(out).metadata()
+      assert.equal(meta.width,width)
+      assert.equal(meta.format,'jpeg')
+      if(width===1280) assert.deepEqual(out,source)
+      else {
+        assert.equal(meta.height,width)
+        assert.ok(out.length<source.length)
+        assert.ok(!meta.exif)
+        assert.match(res.headers.get('server-timing'),/^auth;dur=\d+, storage;dur=\d+, download;dur=\d+, resize;dur=\d+$/)
+      }
+    }
+  })
+  assert.equal(reads,3)
+  assert.equal(calls,3)
+})
+
+test('thumbnails reject non-JPEG and over-limit bodies without Content-Length',async()=>{
+  await withTransport(()=>Response.json(true),async()=>{
+    const oversized=new Uint8Array(524289)
+    oversized.set(photo)
+    for (const body of ['not an image',oversized]) {
+      const res=await serve(thumb('profile-photos'),()=>new Response(body,{headers:{'content-type':'image/jpeg'}}))
+      assert.equal(res.status,502)
+      noCache(res)
+    }
+  })
+})
+
+test('a card always gets full size, pins can join a pending card or pin',async()=>{
+  const db={auth:{getSession:async()=>({data:{session:{access_token:actor}}})}}
+  const sizes=[]
+  await withTransport(async (_url,{headers,priority})=>{
+    sizes.push([headers['X-Photo-Size'],priority])
+    return fresh()
+  },async()=>{
+    const pin=()=>downloadPhoto(db,'photos',path,undefined,'thumb')
+    await Promise.all([pin(),pin(),downloadPhoto(db,'photos',path)])
+    assert.deepEqual(sizes,[['thumb','low'],[undefined,'high']])
+    sizes.length=0
+    await Promise.all([downloadPhoto(db,'photos',path),pin()])
+    assert.deepEqual(sizes,[[undefined,'high']])
   })
 })
 test('browser requests same-origin endpoint with no credentials in URL, no redirects or caching',async()=>{
