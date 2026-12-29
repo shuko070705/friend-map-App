@@ -1,3 +1,5 @@
+import type { FoodFilters } from './food'
+
 export type Scene = 'lunch' | 'drink' | 'cafe'
 export type Genre = 'ramen' | 'izakaya' | 'cafe' | 'don' | 'sweets'
 
@@ -7,7 +9,7 @@ export type Friend = {
   avatarUrl?: string
 }
 
-export type Post = {
+export type Post = Partial<FoodFilters> & {
   id: string
   friendId: string
   comment: string
@@ -17,7 +19,7 @@ export type Post = {
   photoPath?: string
 }
 
-export type Spot = {
+export type Spot = Partial<FoodFilters> & {
   id: string
   name: string
   lat: number

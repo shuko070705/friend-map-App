@@ -78,6 +78,8 @@ async function test() {
   console.log('PASS private buckets, upload limits and repeatable photo migration')
   await exec(sql('search_quota'))
   await exec(sql('phase3_photo_quota'))
+  await exec(sql('post_food_filters'))
+  assert.equal(await one('select count(*)::int from posts where cuisines = \'{}\' and food_tags = \'{}\''), 2)
   assert.notEqual(legacy,await openCode(a))
   assert.equal(await one('select count(*)::int from group_members'),4)
   assert.equal(await one('select count(*)::int from friendships'),2)
@@ -130,6 +132,32 @@ async function test() {
   const args=({pid=null,sid=spot,data=null,text='memo',tags=['#リピ確定'],path=null,mates=[],friends=false,groups=[]}={})=>
     [pid,sid,data,text,tags,path,mates,friends,groups]
   const save = opts=>one(saveSQL,args(opts))
+  const foodSQL = 'select save_post_food($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)'
+  const foodArgs = [...args({friends:true}), ['Chinese','Korean'], ['Healthy','Vegan']]
+  await as(null)
+  await denied(foodSQL,foodArgs)
+  await as(a)
+  await denied('update posts set food_tags=\'{}\'')
+  for (const [cuisines, tags] of [[['Unknown'],[]],[['Thai','Thai'],[]],[[],['Certified']],[[],[null]]]) {
+    await denied(foodSQL,[...args(),cuisines,tags])
+  }
+  await denied(foodSQL,[...args({groups:[orphan]}),[],[]])
+  const foodPost = (await one(foodSQL,foodArgs)).post_id
+  const readFood = () => one('select jsonb_agg(jsonb_build_array(cuisines,food_tags)) from posts where id=$1',[foodPost])
+  await as(b)
+  assert.deepEqual(await readFood(),[[['Chinese','Korean'],['Healthy','Vegan']]])
+  await denied(foodSQL,[...args({pid:foodPost}),[],[]])
+  await as(c)
+  assert.equal(await readFood(),null)
+  await as(a)
+  await one(foodSQL,[...args({pid:foodPost}),['Thai'],[]])
+  await save({pid:foodPost})
+  assert.deepEqual(await readFood(),[[['Thai'],[]]])
+  await as(b)
+  assert.equal(await readFood(),null)
+  await as(a)
+  await db.query('delete from posts where id=$1',[foodPost])
+  console.log('PASS food fields, legacy edit, audience changes & rejected writes')
   const path = n => a+'/'+id(n)+'.jpg'
   const upload = async (bucket,file,owner) => {
     await op('object.upload')

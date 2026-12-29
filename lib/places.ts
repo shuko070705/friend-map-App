@@ -1,10 +1,11 @@
 import Fuse from 'fuse.js'
+import { foodAliases, type Cuisine } from './food'
 import { NAME_RADII, searchTerm } from './placeQuery'
 import { distanceM } from './geo'
 import type { Genre, Spot } from './types'
 export { NAME_RADII, NEARBY_RADII } from './placeQuery'
 
-export type Place = { name: string; lat: number; lng: number; address?: string; genre?: Genre }
+export type Place = { name: string; lat: number; lng: number; address?: string; genre?: Genre; cuisines?: Cuisine[] }
 export type LatLng = { lat: number; lng: number }
 
 const genreNames: Record<Genre, string> = {
@@ -21,7 +22,9 @@ const fuzzy = (key: string, name: string) =>
 export function matchesSearch(spot: Spot | Place, query: string) {
   if (!query.trim()) return true
   const extra = 'tags' in spot ? spot.tags.join(' ') : spot.address
-  const text = normalize([spot.name, spot.genre && genreNames[spot.genre], spot.genre, extra].join(' '))
+  const labels = [...(spot.cuisines ?? []), ...('foodTags' in spot ? spot.foodTags ?? [] : [])]
+  const text = normalize([spot.name, spot.genre && genreNames[spot.genre], spot.genre, extra,
+    ...labels.flatMap(label => [label, foodAliases[label]])].join(' '))
   const term = normalize(query).replace(/^#/, '')
   if (!term) return false
   if (term.split(' ').every((word) => text.includes(word))) return true

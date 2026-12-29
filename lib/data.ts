@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import type { FoodFilters, FoodTag } from './food'
 import { photoUploadOptions, resizeImage } from './image'
 import type { Genre, Post, Scene, Spot } from './types'
 
@@ -10,6 +11,8 @@ type SpotRow = Pick<Spot, 'id' | 'name' | 'lat' | 'lng' | 'genre' | 'scenes'> & 
     comment: string
     created_at: string
     tags: string[]
+    cuisines: FoodFilters['cuisines']
+    food_tags: FoodTag[]
     photo_path: string | null
     post_companions: { user_id: string }[]
   }[]
@@ -20,7 +23,7 @@ type SpotRow = Pick<Spot, 'id' | 'name' | 'lat' | 'lng' | 'genre' | 'scenes'> & 
 export async function fetchSpots(): Promise<Spot[]> {
   const { data, error } = await supabase.from('spots').select(`
     id,name,lat,lng,genre,scenes,budget_max,
-    posts(id,author_id,comment,tags,photo_path,created_at,post_companions(user_id)),
+    posts(id,author_id,comment,tags,cuisines,food_tags,photo_path,created_at,post_companions(user_id)),
     wants(user_id,status)
   `).returns<SpotRow[]>()
   if (error) throw error
@@ -32,10 +35,14 @@ export async function fetchSpots(): Promise<Spot[]> {
         id: s.id, name: s.name, lat: s.lat, lng: s.lng, genre: s.genre,
         scenes: s.scenes, budgetMax: s.budget_max ?? 0,
         tags: Array.from(new Set(posts.flatMap((p) => p.tags))),
+        // RLS が返した投稿だけで、閲覧者ごとに絞り込み用の情報を作る。
+        cuisines: [...new Set(posts.flatMap(p => p.cuisines ?? []))],
+        foodTags: [...new Set(posts.flatMap(p => p.food_tags ?? []))],
         photoPath: [...posts].reverse().find((p) => p.photo_path)?.photo_path ?? undefined,
         posts: posts.map((p) => ({
           id: p.id, friendId: p.author_id, comment: p.comment, postedAt: p.created_at,
           tags: p.tags, photoPath: p.photo_path ?? undefined,
+          cuisines: p.cuisines ?? [], foodTags: p.food_tags ?? [],
           companions: p.post_companions.map((c) => c.user_id),
         })),
         wantedBy: s.wants.filter((w) => w.status === 'want').map((w) => w.user_id),
@@ -71,7 +78,7 @@ export async function readPostSettings(postId?: string) {
   return { data: { groups: groups.data, audience }, error: null }
 }
 
-type PostInput = {
+type PostInput = FoodFilters & {
   me: string
   audience: Audience
   post?: Post
@@ -125,7 +132,8 @@ export async function savePost(input: PostInput) {
   }
 
   try {
-    const { data, error } = await supabase.rpc('save_post', {
+    const { data, error } = await supabase.rpc('save_post_food', {
+      p_cuisines: input.cuisines, p_food_tags: input.foodTags,
       p_post_id: post?.id ?? null, p_spot_id: input.spotId ?? null, p_new_spot: input.newSpot ?? null,
       p_comment: input.comment.trim(), p_tags: input.tags, p_photo_path: path, p_companions: input.companions,
       p_share_friends: input.audience.share_friends, p_group_ids: input.audience.group_ids,

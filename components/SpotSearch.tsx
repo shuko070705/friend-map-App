@@ -4,6 +4,7 @@ import { formatMeters, loadCampusPlaces, nearCampus, suggestPlaces, type LatLng,
 import { MAX_QUERY, NAME_RADII, searchTerm } from '@/lib/placeQuery'
 import { searchPlaces, SearchLimitError } from '@/lib/usePlaceSearch'
 import { GENRE_EMOJI, type Spot } from '@/lib/types'
+import { matchesFood, type FoodFilters } from '@/lib/food'
 
 export function SearchCredits() {
   return (
@@ -20,6 +21,7 @@ type Remote = { term: string; origin: LatLng; places: Place[]; error?: string }
 export type SpotSearchProps = {
   query: string
   spots: Spot[]
+  food: FoodFilters
   center: LatLng | null
   onSearch: (query: string) => void
   onFind: () => void
@@ -27,7 +29,7 @@ export type SpotSearchProps = {
 }
 
 export default function SpotSearch({
-  query, spots, center, onSearch, onFind, onSuggestion, pending, label, onlyPosted,
+  query, spots, food, center, onSearch, onFind, onSuggestion, pending, label, onlyPosted,
 }: SpotSearchProps & { pending?: boolean; label: string; onlyPosted: boolean }) {
   const input = useRef<HTMLInputElement>(null)
   const [focused, setFocused] = useState(false)
@@ -63,8 +65,9 @@ export default function SpotSearch({
   }, [lookup, origin, term])
 
   const items = useMemo(() => origin
-    ? suggestPlaces(spots, useCampus ? campus ?? [] : [], query, origin, current?.places)
-    : [], [spots, useCampus, campus, query, origin, current])
+    ? suggestPlaces(spots, useCampus && !food.cuisines.length ? campus ?? [] : [], query, origin,
+      current?.places.filter(place => matchesFood(place, food)))
+    : [], [spots, useCampus, campus, query, origin, current, food])
   const activeId = items[active] ? `suggestion-${active}` : undefined
   const close = () => {
     setFocused(false)
@@ -153,7 +156,9 @@ export default function SpotSearch({
               </li>
             ))}
           </ul>
-          {!term.startsWith('#') && <button type="submit" className="suggestions__find" disabled={!center || pending}>このキーワードで周辺を検索</button>}
+          {!term.startsWith('#') && <button type="submit" className="suggestions__find" disabled={!center || pending}>
+            {onlyPosted ? label : 'このキーワードで周辺を検索'}
+          </button>}
         </div>
       )}
     </form>

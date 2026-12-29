@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { get } from 'node:https'
+import { CUISINES, cuisineForTerm, providerCuisines } from './food'
 import { MAX_QUERY, NAME_RADII, NEARBY_RADII, searchPoint, searchTerm } from './placeQuery'
 import type { Place } from './places'
 import type { Genre } from './types'
@@ -63,7 +64,8 @@ function project(data: unknown, nearby: boolean): Place[] {
   for (const row of rows) {
     const item = nearby ? (row as { properties?: unknown })?.properties : row
     if (!item || typeof item !== 'object') continue
-    const { name, lat, lon, address_line2, category, categories, result_type } = item as Record<string, unknown>
+    const { name, lat, lon, address_line2, category, categories, result_type, cuisine, datasource } =
+      item as Record<string, unknown>
     // Autocomplete は単一の category、Places は階層を含む categories を返す。
     if (!nearby && result_type != null && result_type !== 'amenity') continue
     const raw: unknown[] = nearby && Array.isArray(categories) ? categories : [category]
@@ -74,8 +76,11 @@ function project(data: unknown, nearby: boolean): Place[] {
     if (typeof name !== 'string' || !name.trim() ||
         typeof lat !== 'number' || !(Math.abs(lat) <= 90) ||
         typeof lon !== 'number' || !(Math.abs(lon) <= 180)) continue
+    const rawCuisine = (datasource as { raw?: { cuisine?: unknown } } | null)?.raw?.cuisine
+    const cuisines = providerCuisines(food, cuisine ?? rawCuisine)
     places.push({
       name: name.trim(), lat, lng: lon,
+      ...(cuisines.length ? { cuisines } : {}),
       address: typeof address_line2 === 'string' ? address_line2 : undefined,
       genre: genre(food.join(' ')),
     })
@@ -93,6 +98,9 @@ export async function servePlaces(req: Request, config: Config, query = lookup) 
       !Number.isFinite(input.lat) || Math.abs(input.lat) > 90 ||
       !Number.isFinite(input.lng) || Math.abs(input.lng) > 180) return reply(400)
   const text = searchTerm(input.text)
+  const selected: unknown = input.cuisines ?? []
+  if (!Array.isArray(selected) || selected.length > CUISINES.length ||
+      !selected.every(c => CUISINES.includes(c))) return reply(400)
   const radii: readonly number[] = text ? NAME_RADII : NEARBY_RADII
   if (!radii.includes(input.radius) || text.length > MAX_QUERY || text.startsWith('#') ||
       /[\u0000-\u001f]/u.test(text)) return reply(400)
@@ -100,19 +108,25 @@ export async function servePlaces(req: Request, config: Config, query = lookup) 
   const { base, publicKey, geoKey } = config
   if (!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(base) || !publicKey || !geoKey) return reply(503)
   const { lat, lng } = searchPoint(input)
-  const url = new URL(text ? 'https://api.geoapify.com/v1/geocode/autocomplete' : 'https://api.geoapify.com/v2/places')
+  // 料理分類だけの検索は店名検索にせず、同じ1回の枠で Places を使う。
+  const cuisine = cuisineForTerm(text)
+  const byName = !!text && (!cuisine || cuisine === 'Other')
+  const url = new URL(byName ? 'https://api.geoapify.com/v1/geocode/autocomplete' : 'https://api.geoapify.com/v2/places')
   // 丸めによるずれを含めて取得し、端末で指定半径に絞り込む。
   url.searchParams.set('filter', 'circle:' + [lng, lat, input.radius + 80].join(','))
   url.searchParams.set('bias', 'proximity:' + [lng, lat].join(','))
   url.searchParams.set('lang', !text || /[ぁ-ヿ㐀-鿿]/u.test(text) ? 'ja' : 'en')
-  url.searchParams.set('limit', text ? '12' : '20')
-  if (text) {
+  url.searchParams.set('limit', byName ? '12' : '20')
+  if (byName) {
     // Autocomplete は categories 非対応。施設に限定し、project で飲食店だけを返す。
     url.searchParams.set('format', 'json')
     url.searchParams.set('type', 'amenity')
     url.searchParams.set('text', text)
   } else {
-    url.searchParams.set('categories', foodCategories.join(','))
+    const choices = cuisine ? [cuisine] : CUISINES.filter(c => selected.includes(c))
+    const categories = choices.length && !choices.includes('Other')
+      ? choices.map(c => 'catering.restaurant.' + c.toLowerCase()) : foodCategories
+    url.searchParams.set('categories', categories.join(','))
   }
 
   // 公開店舗だけを短時間キャッシュ。認証・利用枠判定は毎回 DB に任せる。
@@ -134,7 +148,8 @@ export async function servePlaces(req: Request, config: Config, query = lookup) 
     if (cached) return reply(200, cached)
     if (req.signal.aborted) return reply(408)
     url.searchParams.set('apiKey', geoKey)
-    const places = project(await query(url), !text)
+    const places = project(await query(url), !byName)
+      .filter(p => byName || !cuisine || p.cuisines?.includes(cuisine))
     if (cache.size >= 150) cache.delete(cache.keys().next().value!)
     cache.set(key, { places, expires: Date.now() + 300_000 })
     return reply(200, places)

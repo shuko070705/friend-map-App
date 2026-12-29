@@ -7,6 +7,7 @@ import { useGroup } from '@/lib/profiles'
 import type { FilterKey, Post, Spot } from '@/lib/types'
 import AuthGate from '@/components/AuthGate'
 import { matchesFilter } from '@/components/FilterBar'
+import { matchesFood, NO_FOOD_FILTERS, type FoodFilters } from '@/lib/food'
 import SpotBrowser from '@/components/SpotBrowser'
 import BottomSheet from '@/components/BottomSheet'
 import BottomNav, { type Tab } from '@/components/BottomNav'
@@ -35,6 +36,7 @@ function Home() {
   const places = usePlaceSearch()
   const [deleting, setDeleting] = useState(false)
   const [filter, setFilter] = useState<FilterKey>('all')
+  const [food, setFood] = useState(NO_FOOD_FILTERS)
   const [query, setQuery] = useState('')
   const [list, setList] = useState(false)
   const [activity, setActivity] = useState<{ friendId?: string } | null>(null)
@@ -55,7 +57,7 @@ function Home() {
   }, [])
 
   const visible = useMemo(() => spots.filter((s) =>
-    matchesFilter(s, filter, me) && matchesSearch(s, query)), [spots, filter, me, query])
+    matchesFilter(s, filter, me) && matchesFood(s, food) && matchesSearch(s, query)), [spots, filter, me, food, query])
   const sheetSpots = sheetIds.map((id) => visible.find((s) => s.id === id)).filter(Boolean) as Spot[]
   const active = visible.find((s) => s.id === activeId) ?? null
 
@@ -66,7 +68,17 @@ function Home() {
     setList(false)
     setActiveId(null)
     setFilter('all')
-    places.search(nearby ? '' : query)
+    if (food.foodTags.length) setFood(NO_FOOD_FILTERS)
+    places.search(nearby ? '' : query, food.foodTags.length ? NO_FOOD_FILTERS : food)
+  }
+
+  const changeFood = (next: FoodFilters) => {
+    if (next === food) return
+    setFood(next)
+    setActiveId(null)
+    const searching = !!places.results && !places.selected
+    places.clear()
+    if (searching && !next.foodTags.length) places.search(query, next)
   }
 
   const openPlace = (place: Place) => {
@@ -93,7 +105,7 @@ function Home() {
     setActivity(null)
     // マイページから絞り込み対象外のスポットを開くときは、カードも全件から並べる
     const matches = visible.some((s) => s.id === spot.id)
-    if (!matches) { setFilter('all'); setQuery('') }
+    if (!matches) { setFilter('all'); setFood(NO_FOOD_FILTERS); setQuery('') }
     setList(false)
     setTab('map')
     // 同じ座標に複数の店があっても、選んだ店を先頭にする
@@ -156,6 +168,7 @@ function Home() {
       setSpots(next)
       setError(cleaned ? '' : '投稿は更新しましたが、古い写真のファイルを削除できませんでした。')
       setFilter('all')
+      setFood(NO_FOOD_FILTERS)
       setQuery('')
       setList(false)
       const spot = next.find((s) => s.id === spotId)
@@ -195,7 +208,7 @@ function Home() {
     : visible.length || error ? ''
     : query.trim() ? (list ? 'この条件で投稿済みのスポットはありません' : '')
     : filter === 'wanted' ? '「行きたい！」を押したスポットがここに出ます'
-    : filter !== 'all' ? '条件に合うスポットがありません'
+    : filter !== 'all' || food.cuisines.length || food.foodTags.length ? '条件に合うスポットがありません'
     : 'お店を探してピンを選ぶと、最初の投稿ができます'
 
   return (
@@ -222,15 +235,17 @@ function Home() {
               }
             }}
             onSearch={(value) => { setQuery(value); setActiveId(null); places.clear() }}
-            onFind={findPlaces}
+            onFind={filter !== 'all' || food.foodTags.length ? () => { closeSelection(); setList(true) } : findPlaces}
             results={places.results}
             onPlace={openPlace}
             choosing={!active && !places.selected}
             list={list}
             onList={(show) => { setList(show); closeSelection() }}
             filter={filter}
+            food={food}
+            onFood={changeFood}
             onFilter={(f) => { setFilter(f); setActiveId(null); places.clear() }}
-            onClear={() => { setQuery(''); setFilter('all'); setActiveId(null); places.clear() }}
+            onClear={() => { setQuery(''); setFilter('all'); setFood(NO_FOOD_FILTERS); setActiveId(null); places.clear() }}
             spots={visible}
             onSelect={openFromPin}
             emptyMessage={emptyMessage}

@@ -4,9 +4,8 @@ import { supabase } from '@/lib/supabase'
 import { downloadPhoto } from '@/lib/image'
 
 /** 公開URLを作らず、認証付きで取得した画像を表示中だけ保持する。 */
-export default function PostPhoto({ path, alt }: { path: string; alt: string }) {
-  const [src, setSrc] = useState<string>()
-  const [failed, setFailed] = useState(false)
+export function usePostPhoto(path: string, alt: string) {
+  const [result, setResult] = useState<{ path: string; src?: string }>()
 
   useEffect(() => {
     let disposed = false
@@ -14,17 +13,24 @@ export default function PostPhoto({ path, alt }: { path: string; alt: string }) 
     const load = async () => {
       const { data, error } = await downloadPhoto(supabase, 'photos', path)
       if (disposed) return
-      if (error || !data) return setFailed(true)
+      if (error || !data) return setResult({ path })
       url = URL.createObjectURL(data)
-      setSrc(url)
+      setResult({ path, src: url })
     }
-    load().catch(() => { if (!disposed) setFailed(true) })
+    load().catch(() => { if (!disposed) setResult({ path }) })
     return () => {
       disposed = true
       if (url) URL.revokeObjectURL(url)
     }
   }, [path])
 
-  if (failed) return <small className="hint">写真を表示できません</small>
-  return src ? <img src={src} alt={alt} onError={() => setFailed(true)} /> : <small className="hint">読み込み中…</small>
+  const current = result?.path === path ? result : null
+  const image = current?.src
+    ? <img src={current.src} alt={alt} draggable={false} onError={() => setResult({ path })} />
+    : <small className="hint">{current ? '写真を表示できません' : '読み込み中…'}</small>
+  return { image, ready: !!current?.src }
+}
+
+export default function PostPhoto({ path, alt }: { path: string; alt: string }) {
+  return usePostPhoto(path, alt).image
 }

@@ -3,20 +3,23 @@ import { useEffect, useRef, useState } from 'react'
 import { NAME_RADII, NEARBY_RADII, searchPoint, searchTerm } from './placeQuery'
 import { closestPlaces, type LatLng, type Place } from './places'
 import { supabase } from './supabase'
+import { matchesFood, NO_FOOD_FILTERS, type FoodFilters } from './food'
 
 export class SearchLimitError extends Error {}
 
-export async function searchPlaces(text: string, origin: LatLng, radius: number, signal: AbortSignal) {
+export async function searchPlaces(text: string, origin: LatLng, radius: number, signal: AbortSignal,
+  filters: FoodFilters = NO_FOOD_FILTERS) {
   const { data } = await supabase.auth.getSession()
   if (!data.session) throw new Error('ログインが必要です')
   const response = await fetch('/api/places', {
     method: 'POST', signal, cache: 'no-store', redirect: 'error',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + data.session.access_token },
-    body: JSON.stringify({ text, radius, ...searchPoint(origin) }),
+    body: JSON.stringify({ text, radius, ...searchPoint(origin), cuisines: text ? undefined : filters.cuisines }),
   })
   if (response.status === 429) throw new SearchLimitError()
   if (!response.ok) throw new Error('検索できませんでした')
-  return closestPlaces(await response.json(), origin, radius)
+  const places: Place[] = await response.json()
+  return closestPlaces(places.filter(place => matchesFood(place, filters)), origin, radius)
 }
 
 export type PlaceResults = {
@@ -53,7 +56,7 @@ export function usePlaceSearch() {
   }
 
   // 検索確定時だけ、該当する店がなければ半径を広げる。
-  const search = async (query: string) => {
+  const search = async (query: string, filters: FoodFilters) => {
     if (request.current || !center) return
     const term = searchTerm(query)
     if (term.startsWith('#')) return
@@ -69,7 +72,7 @@ export function usePlaceSearch() {
         setResults(state)
         const timeout = window.setTimeout(() => controller.abort(), 18000)
         try {
-          const places = await searchPlaces(term, origin, radius, controller.signal)
+          const places = await searchPlaces(term, origin, radius, controller.signal, filters)
           if (request.current !== controller) return
           if (places.length || expanded) {
             setResults({ ...state, places, pending: false })

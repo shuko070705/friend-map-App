@@ -1,8 +1,8 @@
 'use client'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { useFriend, useGroup } from '@/lib/profiles'
 import { GENRE_EMOJI, type Post, type Spot } from '@/lib/types'
-import PostPhoto from './PostPhoto'
+import { usePostPhoto } from './PostPhoto'
 import Avatar from './Avatar'
 import { MatchNames, useMatches } from './FriendActivity'
 
@@ -66,20 +66,89 @@ export default function BottomSheet({ spots, activeId, onPost, onActiveChange, o
   )
 }
 
+type PhotoPost = Post & { photoPath: string }
+
+function CardPhotos({ photos, name }: { photos: PhotoPost[]; name: string }) {
+  const friendOf = useFriend()
+  const dialog = useRef<HTMLDialogElement>(null)
+  const start = useRef<{ x: number; y: number } | null>(null)
+  const swiped = useRef(false)
+  const [index, setIndex] = useState(0)
+  const [zoomed, setZoomed] = useState(false)
+  const current = Math.min(index, photos.length - 1)
+  const multiple = photos.length > 1
+  const post = photos[current]
+  const author = friendOf(post.friendId).name
+  const { image, ready } = usePostPhoto(post.photoPath, name + 'の写真（' + author + '）')
+  const move = (step: number) => setIndex((current + step + photos.length) % photos.length)
+  const gesture = {
+    onPointerDown(e: PointerEvent) {
+      swiped.current = false
+      if (!multiple || !e.isPrimary) return
+      start.current = { x: e.clientX, y: e.clientY }
+      e.currentTarget.setPointerCapture(e.pointerId)
+    },
+    onPointerCancel() { start.current = null },
+    onPointerUp(e: PointerEvent) {
+      if (!start.current || !e.isPrimary) return
+      const dx = e.clientX - start.current.x
+      const dy = e.clientY - start.current.y
+      start.current = null
+      if (Math.abs(dx) < 22 || Math.abs(dx) <= Math.abs(dy)) return
+      swiped.current = true
+      move(dx < 0 ? 1 : -1)
+    },
+  }
+  const caption = (
+    <div className="photo-caption" aria-live="polite">
+      {multiple && <div className="photo-step">
+        <button type="button" aria-label="前の写真" onClick={() => move(-1)}>‹</button>
+        <span>{current + 1}/{photos.length}</span>
+        <button type="button" aria-label="次の写真" onClick={() => move(1)}>›</button>
+      </div>}
+      <span>{author}</span>
+    </div>
+  )
+  return (
+    <>
+      <button type="button" className="card__photo" aria-label={author + 'の写真を拡大'} aria-haspopup="dialog"
+        aria-disabled={!ready} data-swipe={multiple} {...gesture}
+        onClick={e => {
+          if (!ready || (swiped.current && e.detail)) return
+          setZoomed(true)
+          dialog.current?.showModal()
+        }}>
+        {image}
+      </button>
+      {caption}
+      <dialog ref={dialog} className="photo-zoom" aria-label={name + 'の写真'} onClose={() => setZoomed(false)}
+        onKeyDown={e => {
+          if (e.key === 'ArrowLeft') move(-1)
+          if (e.key === 'ArrowRight') move(1)
+        }}>
+        <button type="button" className="sheet__close" aria-label="拡大表示を閉じる" onClick={() => dialog.current?.close()}>✕</button>
+        {zoomed && <>
+          <div className="photo-large" data-swipe={multiple} {...gesture}>{image}</div>
+          {caption}
+        </>}
+      </dialog>
+    </>
+  )
+}
+
 function SpotCard({ spot, active, onToggleWant, onProfile, onEdit, onDelete, deleting }: Actions & { spot: Spot; active: boolean }) {
   const friendOf = useFriend()
   const { me, friendIds } = useGroup()
   const matches = useMatches()
   const pioneer = friendOf(spot.posts[0].friendId)
   const wanted = spot.wantedBy.includes(me)
+  const photos = active ? spot.posts.filter((p): p is PhotoPost => !!p.photoPath).reverse() : []
   return (
     <article className="card">
       <div className="card__place">
-        <div className="card__photo">
-          {active && spot.photoPath
-            ? <PostPhoto key={spot.photoPath} path={spot.photoPath} alt={spot.name} />
-            : <span aria-hidden>{GENRE_EMOJI[spot.genre]}</span>}
-        </div>
+        {photos.length
+          ? <CardPhotos key={photos[0].id} photos={photos} name={spot.name} />
+          : <div className="card__photo" aria-hidden>{GENRE_EMOJI[spot.genre]}</div>}
         <a className="card__maps" target="_blank" rel="noopener noreferrer"
           href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${spot.lat},${spot.lng}`)}`}
           aria-label={`${spot.name}をGoogle マップで開く（新しいタブ）`}>
@@ -92,6 +161,7 @@ function SpotCard({ spot, active, onToggleWant, onProfile, onEdit, onDelete, del
           予算 〜${spot.budgetMax}　👑 {pioneer.name}が開拓
         </p>
         <ul className="tags">
+          {spot.cuisines?.map(c => <li key={c}>{c}</li>)}
           {spot.tags.map((t) => <li key={t}>{t}</li>)}
         </ul>
         <ul className="posts">
@@ -108,6 +178,7 @@ function SpotCard({ spot, active, onToggleWant, onProfile, onEdit, onDelete, del
                     {' ・ '}{new Date(p.postedAt).toLocaleDateString('ja-JP')}
                   </small>
                   {p.comment}
+                  {!!p.foodTags?.length && <small className="food-note">感想　{p.foodTags.join('・')}</small>}
                   {p.companions && p.companions.length > 0 && (
                     <small className="with"> 👥 {p.companions.map((id) => (
                       <Avatar key={id} friend={friendOf(id)} label={friendOf(id).name} />

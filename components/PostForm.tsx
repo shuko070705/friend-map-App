@@ -5,6 +5,8 @@ import { useAccountQuery, useGroup } from '@/lib/profiles'
 import Avatar from './Avatar'
 import { findSpotCandidate, type Place } from '@/lib/places'
 import PostPhoto from './PostPhoto'
+import { FoodChoices } from './FilterBar'
+import type { FoodFilters } from '@/lib/food'
 import { GENRE_EMOJI, type Genre, type Post, type Scene, type Spot } from '@/lib/types'
 
 const TAGS = ['#神コスパ', '#リピ確定', '#2次会向き', '#デート向き', '#勉強できる', '#ボリューム満点']
@@ -53,6 +55,11 @@ export default function PostForm({ spots, target, onCancel, onPosted }: Props) {
   const [genre, setGenre] = useState<Genre | null>(place.genre ?? null)
   const [budget, setBudget] = useState<number | null>(null)
   const [tags, setTags] = useState<string[]>(post?.tags ?? [])
+  // 別の人の投稿内容を自分の共有先に自動で転記しない。
+  const [food, setFood] = useState<FoodFilters>({
+    cuisines: post?.cuisines ?? ('place' in target ? target.place.cuisines ?? [] : []),
+    foodTags: post?.foodTags ?? [],
+  })
   const [comment, setComment] = useState(post?.comment ?? '')
   const [companions, setCompanions] = useState<string[]>(post?.companions ?? [])
   const [busy, setBusy] = useState(false)
@@ -91,7 +98,7 @@ export default function PostForm({ spots, target, onCancel, onPosted }: Props) {
         newSpot: !existing && genre && budget !== null
           ? { name: place.name, lat: place.lat, lng: place.lng, genre, scene: sceneFor(genre), budget }
           : undefined,
-        comment, tags, companions: included, file, clearPhoto,
+        comment, tags, ...food, companions: included, file, clearPhoto,
         audience: { share_friends: audience.share_friends, group_ids: sharedGroups.map((g) => g.id) },
       })
       onPosted(spotId, cleaned)
@@ -196,6 +203,13 @@ export default function PostForm({ spots, target, onCancel, onPosted }: Props) {
               </div>
             </div>
           )}
+
+          <details className="field food-post">
+            <summary>料理ジャンル・食事の特徴（任意）
+              <small>{[...food.cuisines, ...food.foodTags].join('・')}</small>
+            </summary>
+            <FoodChoices value={food} onChange={setFood} />
+          </details>
 
           <div className="field">
             <h2>ひとこと</h2>

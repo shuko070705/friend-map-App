@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { PGlite } from '@electric-sql/pglite'
 
 registerHooks({ resolve(id, ctx, next) {
-  return next(['./placeQuery', './geo'].includes(id) ? id + '.ts' : id, ctx)
+  return next(['./placeQuery', './geo', './food'].includes(id) ? id + '.ts' : id, ctx)
 } })
 const { matchesSearch, suggestPlaces, closestPlaces, nearCampus } = await import('../lib/places.ts')
 const { servePlaces } = await import('../lib/placeSearchServer.ts')
@@ -201,4 +201,55 @@ test('SQL enforces session, role, per-user, shared 24 h and per-second limits', 
     assert.equal(await reserve(), 'ok')
     assert.equal((await db.query('select * from tomo_private.search_usage')).rows.length, 1)
   } finally { await db.close() }
+})
+
+const { CUISINES, matchesFood, NO_FOOD_FILTERS, providerCuisines } = await import('../lib/food.ts')
+
+test('explicit cuisine categories, Japanese and English aliases, no inferred diets', () => {
+  for (const c of CUISINES.slice(0, -1)) {
+    assert.deepEqual(providerCuisines(['catering.restaurant.' + c.toLowerCase()]), [c])
+  }
+  assert.deepEqual(providerCuisines(['catering.restaurant.ramen'], 'asian;fusion'), [])
+  assert.deepEqual(providerCuisines([], 'chinese; Korean,CHINESE'), ['Chinese', 'Korean'])
+  const posted = { ...local, cuisines: ['Chinese'], foodTags: ['Healthy', 'Gluten-Free'] }
+  for (const term of ['中華', 'CHINESE', '中華 ヘルシー', '#healthy', 'グルテンフリー', 'gluten free'])
+    assert.ok(matchesSearch(posted, term), term)
+  assert.equal(matchesSearch(posted, 'Vegan'), false)
+})
+
+test('OR within each group, AND across groups, unclassified shops stay visible by default', () => {
+  const filters = { cuisines:['Chinese','Korean'], foodTags:['Healthy','Vegan'] }
+  assert.ok(matchesFood(local, NO_FOOD_FILTERS))
+  assert.ok(matchesFood({cuisines:['Korean']},{cuisines:['Korean'],foodTags:[]}))
+  for (const c of filters.cuisines) for (const t of filters.foodTags) {
+    assert.ok(matchesFood({cuisines:[c],foodTags:[t]},filters))
+  }
+  for (const place of [local,{cuisines:['Chinese']},{foodTags:['Healthy']},
+    {cuisines:['Thai'],foodTags:['Healthy']},{cuisines:['Korean'],foodTags:['Halal']}])
+    assert.equal(matchesFood(place,filters),false)
+  assert.equal(matchesFood(local,{cuisines:['Other'],foodTags:[]}),false)
+})
+
+test('autocomplete and nearby search keep cuisine evidence only, reject arbitrary categories', async t => {
+  const gate = t.mock.method(globalThis, 'fetch', async () => Response.json('ok'))
+  assert.equal((await servePlaces(request({cuisines:['hotel']}),config)).status,400)
+  assert.equal(gate.mock.callCount(),0)
+  const byName = await servePlaces(request({text:'Example'}),config,async () => ({ results:[
+    { ...candidate('catering.restaurant.korean',0), datasource:{raw:{diet:'vegan'}} },
+    { ...candidate('catering.restaurant',1), datasource:{raw:{cuisine:'thai',private:'none'}} },
+    { ...candidate('catering.restaurant',2), name:'Healthy French Sushi' },
+  ] }))
+  const result = await byName.json()
+  assert.deepEqual(result.map(p=>p.cuisines),[['Korean'],['Thai'],undefined])
+  assert.ok(result.every(p=>!p.foodTags && !p.datasource))
+  for (const text of ['', '中華料理', 'CHINESE']) {
+    const response=await servePlaces(request({text, radius:text ? 5000 : 350,cuisines:['Korean','Chinese']}),config,
+      async url=>{
+        assert.equal(url.pathname,'/v2/places')
+        assert.equal(url.searchParams.get('categories'),text ? 'catering.restaurant.chinese' :
+          'catering.restaurant.chinese,catering.restaurant.korean')
+        return {features:[{properties:{...candidate(undefined,0),categories:['catering.restaurant.chinese']}}]}
+      })
+    assert.deepEqual((await response.json())[0].cuisines,['Chinese'])
+  }
 })

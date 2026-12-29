@@ -484,3 +484,41 @@ img.avatar { object-fit: cover; }
 .network .link { font-size: 14px; }
 .network .link:disabled { opacity: .55; }
 .me .gate__form input { min-width: 0; width: 100%; }
+
+/* 店舗カード内の写真。写真の上だけ横方向のジェスチャーを受け取る。 */
+button.card__photo { padding: 0; overflow: hidden; }
+[data-swipe="true"] { touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; }
+.photo-caption { text-align: center; color: var(--sub); font-weight: 700; font-size: 12px; }
+.photo-caption > span { display: block; padding-top: 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.photo-step { display: flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
+.photo-step button { flex: 1; max-width: 48px; padding: 0; min-height: 36px; font-size: 24px; color: var(--ink); }
+.photo-step + span { padding-top: 0; }
+.photo-zoom {
+  position: fixed; margin: auto; width: min(94vw, 740px); max-width: none; max-height: 92dvh;
+  border: none; border-radius: 18px; background: white; padding: 50px 12px 14px;
+}
+.photo-zoom::backdrop { background: rgb(10 18 37 / .82); }
+.photo-large { display: grid; place-items: center; min-height: 96px; }
+.photo-large img { display: block; max-width: 100%; max-height: 66dvh; object-fit: contain; border-radius: 10px; }
+.photo-zoom .photo-caption { font-size: 14px; }
+.photo-zoom .photo-step button { min-height: 44px; }
+.food-note { display: block; margin-top: 3px; color: var(--sub); font-size: 12px; }
+
+/* 詳細フィルターと投稿画面の共通の選択肢 */
+.filter-tabs, .filter-open { display: flex; gap: 8px; align-items: center; }
+.filter-open { padding: 9px 12px; gap: 4px; }
+.filter-open span { background: var(--blue); color: white; border-radius: 12px; padding: 1px 6px; font-size: 12px; }
+.browse .filters.applied { padding-top: 0; margin-top: -4px; gap: 6px; }
+.applied .chip { background: var(--ink); color: white; border-color: var(--ink); padding: 5px 11px; font-size: 12px; }
+.applied .chip span { font-size: 16px; vertical-align: middle; }
+.food-choices h2 { font-size: 16px; margin: 18px 0 10px; }
+.food-choices h2 small { margin-left: 4px; color: var(--sub); font-size: 12px; }
+.food-choices .chip { min-height: 40px; padding: 8px 12px; }
+.food-choices .link { min-height: 40px; font-size: 14px; }
+.food-choices .hint, .food-sheet > .hint { line-height: 1.55; font-size: 13px; }
+.food-choices .hint { margin-top: 12px; }
+.food-sheet .post__submit { flex-direction: row; gap: 16px; }
+.field.food-post { display: block; }
+.food-post summary { font-weight: 700; font-size: 15px; cursor: pointer; padding: 6px 0; }
+.food-post small:not(:empty) { color: var(--sub); }
+.food-post summary small:not(:empty) { display: block; margin-top: 6px; }

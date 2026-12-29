@@ -3,6 +3,7 @@ import { useFriend } from '@/lib/profiles'
 import { searchTerm } from '@/lib/placeQuery'
 import { distanceLabel, formatMeters, type Place } from '@/lib/places'
 import type { PlaceResults } from '@/lib/usePlaceSearch'
+import type { FoodFilters } from '@/lib/food'
 import { GENRE_EMOJI, type FilterKey, type Spot } from '@/lib/types'
 import FilterBar from './FilterBar'
 import GooglePlaceSearch from './GooglePlaceSearch'
@@ -15,6 +16,7 @@ type Props = SpotSearchProps & {
   list: boolean
   onList: (list: boolean) => void
   filter: FilterKey
+  onFood: (food: FoodFilters) => void
   onFilter: (filter: FilterKey) => void
   onSelect: (spot: Spot) => void
   emptyMessage: string
@@ -23,19 +25,21 @@ type Props = SpotSearchProps & {
 
 export default function SpotBrowser({
   query, onSearch, onFind, center, onSuggestion, results, onPlace, choosing, list, onList,
-  filter, onFilter, spots, onSelect, emptyMessage, onClear,
+  filter, onFilter, food, onFood, spots, onSelect, emptyMessage, onClear,
 }: Props) {
   const friendOf = useFriend()
   const latest = (spot: Spot) => spot.posts[spot.posts.length - 1].postedAt
-  const canClear = !!query || filter !== 'all'
-  const searchLabel = query.trim() && !searchTerm(query).startsWith('#') ? 'この周辺で店名検索' : 'この周辺のお店を探す'
+  const onlyPosted = filter !== 'all' || food.foodTags.length > 0
+  const canClear = !!query || onlyPosted || food.cuisines.length > 0
+  const searchLabel = onlyPosted ? '投稿済みのお店を一覧で見る'
+    : query.trim() && !searchTerm(query).startsWith('#') ? 'この周辺で店名検索' : 'この周辺のお店を探す'
   const candidates = results?.places.map((place, i) => (
     <li key={i}>
       <button type="button" className="me__row" onClick={() => onPlace(place)}>
         <span className="place-pin">{i + 1}</span>
         <span className="me__detail">
           <strong>{place.name}</strong>
-          <small>{distanceLabel(results.origin, place)} {list && place.address}</small>
+          <small>{distanceLabel(results.origin, place)} {place.cuisines?.join('・')} {list && place.address}</small>
         </span>
         {list && <span className="me__arrow" aria-hidden />}
       </button>
@@ -50,7 +54,7 @@ export default function SpotBrowser({
   return (
     <section className={list ? 'browse browse--list' : 'browse'} aria-label="スポットを探す">
       <div className="browse__bar">
-        <SpotSearch query={query} onSearch={onSearch} onFind={onFind} spots={spots} onlyPosted={filter !== 'all'}
+        <SpotSearch query={query} onSearch={onSearch} onFind={onFind} spots={spots} onlyPosted={onlyPosted} food={food}
           center={center} onSuggestion={onSuggestion} pending={results?.pending} label={searchLabel} />
         <button type="button" className="browse__toggle" onClick={() => onList(!list)}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -60,13 +64,13 @@ export default function SpotBrowser({
           {list ? '地図' : '一覧'}
         </button>
       </div>
-      {!results && <FilterBar value={filter} onChange={onFilter} />}
-      {choosing && (
+      <FilterBar value={filter} onChange={onFilter} food={food} onFood={onFood} />
+      {choosing && !onlyPosted && (
         <div className="area-search">
           <button type="button" disabled={!center || results?.pending} onClick={onFind}>
             {!center ? '位置を確認中…' : results ? 'この周辺で再検索' : searchLabel}
           </button>
-          {results && !results.pending && <GooglePlaceSearch query={query} origin={results.origin} />}
+          {results && !results.pending && !food.cuisines.length && <GooglePlaceSearch query={query} origin={results.origin} />}
           {results && <button type="button" onClick={onClear}>終了</button>}
         </div>
       )}
@@ -99,7 +103,9 @@ export default function SpotBrowser({
                   <span className="me__detail">
                     <strong>{spot.name}</strong>
                     <small>予算 〜${spot.budgetMax} ・ 👑 {friendOf(spot.posts[0].friendId).name}が開拓</small>
+                    {!!spot.cuisines?.length && <small>{spot.cuisines.join('・')}</small>}
                     {spot.tags.length > 0 && <small>{spot.tags.join('　')}</small>}
+                    {!!spot.foodTags?.length && <small>投稿者の感想　{spot.foodTags.join('・')}</small>}
                   </span>
                   <span className="me__arrow" aria-hidden />
                 </button>
