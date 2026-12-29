@@ -21,26 +21,27 @@ function PinPhoto({ path }: { path: string }) {
   useEffect(() => {
     const target = layer.current
     if (!target) return
-    let disposed = false
+    const controller = new AbortController()
+    const { signal } = controller
     let url: string | undefined
     const load = async () => {
-      const { data, error } = await downloadPhoto(supabase, 'photos', path)
-      if (disposed || error || !data) return
+      const { data, error } = await downloadPhoto(supabase, 'photos', path, signal)
+      if (signal.aborted || error || !data) return
       const image = new Image()
       image.alt = ''
       url = URL.createObjectURL(data)
       image.src = url
       await image.decode()
-      if (!disposed) target.replaceChildren(image)
+      if (!signal.aborted) target.replaceChildren(image)
     }
     const observer = new IntersectionObserver(([entry]) => {
-      if (disposed || !entry.isIntersecting) return
+      if (signal.aborted || !entry.isIntersecting) return
       observer.disconnect()
       void load().catch(() => { if (url) URL.revokeObjectURL(url) })
     })
     observer.observe(target)
     return () => {
-      disposed = true
+      controller.abort()
       observer.disconnect()
       if (url) URL.revokeObjectURL(url)
     }

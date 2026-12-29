@@ -124,3 +124,74 @@ test('browser requests same-origin endpoint with no credentials in URL, no redir
   })
   assert.equal(calls,2)
 })
+
+test('only concurrent requests for the same photo and session share one response', async () => {
+  let token = randomUUID()
+  const db = {auth:{getSession:async()=>({data:{session:{access_token:token}}})}}
+  const release = Promise.withResolvers()
+  let calls = 0
+  await withTransport(async () => {
+    calls++
+    await release.promise
+    return fresh()
+  }, async () => {
+    const pin = downloadPhoto(db,'photos',path)
+    const card = downloadPhoto(db,'photos',path)
+    const avatar = downloadPhoto(db,'profile-photos',path)
+    const other = downloadPhoto(db,'photos',randomUUID()+'/'+randomUUID()+'.jpg')
+    token = randomUUID()
+    const nextSession = downloadPhoto(db,'photos',path)
+    release.resolve()
+    const responses = await Promise.all([pin,card,avatar,other,nextSession])
+    assert.ok(responses.every(result=>result.data?.size===photo.length))
+    assert.equal(calls,4)
+    await downloadPhoto(db,'photos',path)
+    assert.equal(calls,5)
+  })
+})
+
+test('a closed card does not cancel a visible pin, the last viewer cancels the read', async () => {
+  const db = {auth:{getSession:async()=>({data:{session:{access_token:actor}}})}}
+  const pin = new AbortController(), card = new AbortController()
+  const started = Promise.withResolvers()
+  let calls = 0
+  await withTransport(async (_url,{signal}) => {
+    calls++
+    if (calls>1) return fresh()
+    started.resolve(signal)
+    return new Promise(resolve=>signal.addEventListener('abort',()=>resolve(new Response(null,{status:499}))))
+  }, async () => {
+    const first = downloadPhoto(db,'photos',path,pin.signal)
+    const second = downloadPhoto(db,'photos',path,card.signal)
+    const active = await started.promise
+    card.abort()
+    assert.equal(active.aborted,false)
+    pin.abort()
+    assert.equal(active.aborted,true)
+    const reopened = downloadPhoto(db,'photos',path)
+    assert.equal((await first).data,null)
+    assert.equal((await second).data,null)
+    assert.ok((await reopened).data)
+    assert.equal(calls,2)
+  })
+})
+
+test('failed or quota-limited reads are never retained or retried automatically', async () => {
+  const db = {auth:{getSession:async()=>({data:{session:{access_token:actor}}})}}
+  const statuses = [401,404,429,503]
+  let calls = 0
+  await withTransport(async () => {
+    const status = statuses[calls++]
+    if (status) return new Response(null,{status})
+    if (calls===5) throw new Error('offline')
+    return fresh()
+  },async () => {
+    for (const [i] of statuses.entries()) {
+      assert.equal((await downloadPhoto(db,'photos',path)).data,null)
+      assert.equal(calls,i+1)
+    }
+    await assert.rejects(downloadPhoto(db,'photos',path))
+    assert.ok((await downloadPhoto(db,'photos',path)).data)
+    assert.equal(calls,6)
+  })
+})

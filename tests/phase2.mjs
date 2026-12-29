@@ -37,7 +37,8 @@ async function test() {
     create table auth.users(id uuid primary key,email text);
     create table auth.sessions(id uuid primary key,user_id uuid,not_after timestamptz);
     create function auth.jwt() returns jsonb language sql stable as $$
-      select jsonb_build_object('session_id',nullif(current_setting('test.uid',true),''))
+      select jsonb_build_object('session_id',coalesce(nullif(current_setting('test.sid',true),''),
+        nullif(current_setting('test.uid',true),'')))
     $$;
     create function auth.uid() returns uuid language sql stable as $$
       select nullif(current_setting('test.uid',true),'')::uuid
@@ -199,6 +200,25 @@ async function test() {
   await checkView(d,[3,4],true)
   await checkView(e,[],false)
   await denied('select * from tomo_private.photo_usage')
+  await as('db')
+  // 同一アカウントの別端末。ログイン状態の見た目が残っても失効したセッションでは読めない。
+  const desktop = id(850)
+  await db.query('insert into auth.sessions(id,user_id) values ($1,$2)',[desktop,a])
+  await as(a)
+  await one("select set_config('test.sid',$1,false)",[desktop])
+  const bothPhotos = async allowed => {
+    assert.equal(await one("select can_read_photo('photos',$1)",[path(510)]),allowed)
+    assert.equal(await one("select can_read_photo('profile-photos',$1)",[path(500)]),allowed)
+  }
+  await bothPhotos(true)
+  await as('db')
+  await db.query('delete from auth.sessions where id=$1',[desktop])
+  await as(a)
+  assert.equal(await one('select count(*)::int from posts where photo_path=$1',[path(510)]),1)
+  await bothPhotos(false)
+  await one("select set_config('test.sid','',false)")
+  await bothPhotos(true)
+  console.log('PASS same user, independent active and revoked photo sessions')
   await as('db')
   assert.equal(await one('select count(*)::int from tomo_private.photo_usage where actor=$1',[e]),0)
   await db.query("update tomo_private.photo_usage set hits=299 where actor=$1 and kind='read'",[b])

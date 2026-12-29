@@ -54,21 +54,22 @@ function Account({ me, children }: { me: string; children: React.ReactNode }) {
   // 同じ人が複数のピンに出ても写真は一度だけ取得する。再読込・ログアウト時に破棄する。
   const [photos, setPhotos] = useState<Record<string, string>>({})
   useEffect(() => {
-    let disposed = false
+    const controller = new AbortController()
+    const { signal } = controller
     const urls: string[] = []
     setPhotos({})
     for (const profile of data ?? []) {
       const path = profile.avatar_path
       if (!path) continue
-      downloadPhoto(supabase, 'profile-photos', path).then(({ data: blob, error }) => {
-        if (disposed || error || !blob) return
+      downloadPhoto(supabase, 'profile-photos', path, signal).then(({ data: blob, error }) => {
+        if (signal.aborted || error || !blob) return
         const url = URL.createObjectURL(blob)
         urls.push(url)
         setPhotos((prev) => ({ ...prev, [path]: url }))
       }).catch(() => { /* 取得できないときは元の絵文字を使う */ })
     }
     return () => {
-      disposed = true
+      controller.abort()
       urls.forEach((url) => URL.revokeObjectURL(url))
     }
   }, [data])
