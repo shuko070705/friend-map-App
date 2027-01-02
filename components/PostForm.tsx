@@ -40,7 +40,7 @@ export default function PostForm({ spots, target, onCancel, onPosted }: Props) {
   const audience = selection ?? settings.data?.audience
   const groups = settings.data?.groups ?? []
   const sharedGroups = groups.filter((g) => audience?.group_ids.includes(g.id))
-  const destinations = [...(audience?.share_friends ? ['友達全員'] : []), ...sharedGroups.map((g) => g.name)]
+  const destinations = [...(audience?.share_friends ? ['友達全体'] : []), ...sharedGroups.map(g => `グループ「${g.name}」`)]
   const recipients = new Set(audience?.share_friends ? friendIds : [])
   for (const group of sharedGroups) {
     for (const member of group.group_members) recipients.add(member.user_id)
@@ -162,7 +162,7 @@ export default function PostForm({ spots, target, onCancel, onPosted }: Props) {
                 <label>
                   <input type="checkbox" disabled={busy} checked={audience.share_friends}
                     onChange={(e) => setSelection({ ...audience, share_friends: e.target.checked })} />
-                  友達全員（{friendIds.size}人）
+                  友達全体（{friendIds.size}人）
                 </label>
                 {groups.map((group) => (
                   <label key={group.id}>
@@ -171,10 +171,9 @@ export default function PostForm({ spots, target, onCancel, onPosted }: Props) {
                     <span><small>グループ</small>　{group.name}</span>
                   </label>
                 ))}
-                <p className="hint" role="status">
-                  {!destinations.length ? '自分だけが見られます。'
-                    : '投稿と写真は選んだ共有先に表示されます。後から加わった人にも見えます。'}
-                </p>
+                <p className="hint">すべてのチェックを外すと「自分のみ」、グループだけを選ぶと「グループ限定」になります。</p>
+                {audience.share_friends && <p className="hint">この投稿と写真は、後から追加した友達にも共有されます。</p>}
+                {sharedGroups.length > 0 && <p className="hint">選んだグループに後から参加した人も投稿と写真を見られます。</p>}
                 {!groups.length && <p className="hint">グループは「マイページ → 友達・設定」で参加できます。</p>}
                 {included.length < companions.length && <p className="hint">共有先に含まれない人は保存時に同行者から外れます。</p>}
               </>
@@ -257,7 +256,7 @@ export default function PostForm({ spots, target, onCancel, onPosted }: Props) {
       {error && <p className="gate__error" role="alert">{error}</p>}
       <div className="post__submit">
         {audience && !needsChoice && configured && (
-          <small>共有先　{destinations.join('・') || '自分のみ'}</small>
+          <small role="status">共有先　{destinations.join('・') || '自分のみ'}</small>
         )}
         <button className="gate__btn" disabled={!ready || busy} onClick={submit}>{busy ? '保存中…' : post ? '変更を保存' : '投稿する'}</button>
       </div>

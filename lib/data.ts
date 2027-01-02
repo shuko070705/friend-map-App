@@ -28,7 +28,8 @@ export async function fetchSpots(): Promise<Spot[]> {
   `).returns<SpotRow[]>()
   if (error) throw error
 
-  return (data ?? [])
+  if (!Array.isArray(data)) throw new Error('投稿を確認できませんでした。')
+  return data
     .map((s): Spot => {
       const posts = [...s.posts].sort((a, b) => a.created_at.localeCompare(b.created_at))
       return {

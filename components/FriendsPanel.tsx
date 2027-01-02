@@ -42,7 +42,7 @@ function LoadError({ label, message, retry }: { label: string; message: string; 
   )
 }
 
-type Props = { onChanged: () => Promise<void>; onProfile: (id: string) => void }
+type Props = { onChanged: () => Promise<void>; onProfile?: (id: string) => void }
 
 export default function FriendsPanel({ onChanged, onProfile }: Props) {
   const { me, friends, friendIds, profileError, friendError, reload } = useGroup()
@@ -193,10 +193,10 @@ export default function FriendsPanel({ onChanged, onProfile }: Props) {
         <ul className="friends">
           {friendIds && Array.from(friendIds, (id) => (
             <li key={id}>
-              <button type="button" className="friend-link" aria-haspopup="dialog" disabled={busy || !friends[id]} onClick={() => onProfile(id)}>
+              <button type="button" className="friend-link" aria-haspopup={onProfile ? 'dialog' : undefined} disabled={!onProfile || busy || !friends[id]} onClick={() => onProfile?.(id)}>
                 <Avatar friend={friends[id]} />
                 {friends[id]?.name ?? (profileError ? '名前を取得できません' : '読み込み中…')}
-                <span className="me__arrow" aria-hidden />
+                {onProfile && <span className="me__arrow" aria-hidden />}
               </button>
               <button className="link" disabled={busy} onClick={() => { if (confirm('友達を解除しますか？')) act(() => supabase.rpc('remove_friend', { target: id }), '友達を解除しました') }}>解除</button>
             </li>
@@ -222,6 +222,7 @@ export default function FriendsPanel({ onChanged, onProfile }: Props) {
 
       <div className="field">
         <h2>グループ（任意）</h2>
+        {network?.groups.length === 0 && <p className="hint">まだ参加しているグループはありません。招待コードで参加申請するか、新しいグループを作成できます。</p>}
         <p className="hint">参加すると、そのグループに共有された過去の投稿や写真も見られます。グループに入らなくても友達の追加や投稿ができます。</p>
         {network?.groups.map((group) => (
           <div className="group-row network" key={group.id}>

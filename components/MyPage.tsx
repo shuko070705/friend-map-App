@@ -1,8 +1,9 @@
 'use client'
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useFriend, useGroup } from '@/lib/profiles'
 import { GENRE_EMOJI, type Post, type Spot } from '@/lib/types'
 import FriendsPanel from './FriendsPanel'
+import { Guide } from './Onboarding'
 import Avatar from './Avatar'
 import { MatchNames, useMatches } from './FriendActivity'
 
@@ -14,6 +15,8 @@ export default function MyPage({ spots, loaded, error, onSelect, onChanged, onAc
   const { me, friends, profileError, reload } = useGroup()
   const profile = friends[me]
   const [section, setSection] = useState<(typeof SECTIONS)[number]>('履歴')
+  const guide = useRef<HTMLDialogElement>(null)
+  const [guidePage, setGuidePage] = useState(1)
 
   return (
     <section className="me">
@@ -30,8 +33,16 @@ export default function MyPage({ spots, loaded, error, onSelect, onChanged, onAc
             </p>
           ) : <strong>{profile?.name ?? '読み込み中…'}</strong>}
         </div>
-        <button type="button" className="me__feed" aria-haspopup="dialog" onClick={() => onActivity()}>友達の新着</button>
+        <div className="me__actions">
+          <button type="button" className="link" aria-haspopup="dialog" onClick={() => guide.current?.showModal()}>使い方</button>
+          <button type="button" className="me__feed" aria-haspopup="dialog" onClick={() => onActivity()}>友達の新着</button>
+        </div>
       </header>
+      <dialog ref={guide} className="post composer" aria-label="使い方" onClose={() => setGuidePage(1)}>
+        <div className="intro-content" aria-live="polite">
+          <Guide replay page={guidePage} onPage={setGuidePage} onFinish={() => guide.current?.close()} />
+        </div>
+      </dialog>
       <div className="me__tabs" role="group" aria-label="マイページの表示切り替え">
         {SECTIONS.map((label) => (
           <button key={label} type="button" aria-pressed={section === label} onClick={() => setSection(label)}>
